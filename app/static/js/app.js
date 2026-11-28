@@ -508,7 +508,7 @@ function openHaccpFunction(tab) {
 }
 
 function backToHaccpHub() {
-  const allHaccpTabs = ['labels', 'temp', 'oil', 'hood', 'cleaning_walls', 'cleaning_windows', 'cleaning_warehouse', 'pests'];
+  const allHaccpTabs = ['labels', 'temp', 'oil', 'hood', 'cleaning_walls', 'cleaning_windows', 'cleaning_warehouse', 'pests', 'furniture'];
   allHaccpTabs.forEach(t => {
     const view = document.getElementById(`haccp-subview-${t}`);
     if (view) view.classList.add('hidden');
@@ -533,6 +533,7 @@ function updateHaccpHubCardPermissions() {
     'haccp-card-cleaning_windows': ['haccp.cleaning.windows.view', 'haccp.cleaning.windows.record'],
     'haccp-card-cleaning_warehouse': ['haccp.cleaning.warehouse.view', 'haccp.cleaning.warehouse.record'],
     'haccp-card-pests': ['haccp.pests.view', 'haccp.pests.record'],
+    'haccp-card-furniture': ['haccp.furniture.view', 'haccp.furniture.record', 'haccp.furniture.manage'],
   };
   Object.keys(permMap).forEach(cardId => {
     const el = document.getElementById(cardId);
@@ -626,7 +627,7 @@ function switchHaccpTab(tab) {
   const hub = document.getElementById('haccp-hub-view');
   if (hub) hub.classList.add('hidden');
 
-  const allHaccpTabs = ['labels', 'temp', 'oil', 'hood', 'cleaning_walls', 'cleaning_windows', 'cleaning_warehouse', 'pests'];
+  const allHaccpTabs = ['labels', 'temp', 'oil', 'hood', 'cleaning_walls', 'cleaning_windows', 'cleaning_warehouse', 'pests', 'furniture'];
   allHaccpTabs.forEach(t => {
     const view = document.getElementById(`haccp-subview-${t}`);
     const btn = document.getElementById(`tab-btn-haccp-${t}`);
@@ -651,6 +652,7 @@ function switchHaccpTab(tab) {
   else if (tab === 'cleaning_windows') loadHaccpCleaning('vetri');
   else if (tab === 'cleaning_warehouse') loadHaccpCleaning('magazzino');
   else if (tab === 'pests') loadHaccpPests();
+  else if (tab === 'furniture') loadHaccpFurniture();
 
   renderTabSpecificAlerts();
   lucide.createIcons();
@@ -2896,6 +2898,10 @@ function handleAlertBannerClick(tabTarget, targetId) {
     setTimeout(() => { openRecordCleaningModal('magazzino'); }, 150);
   } else if (tabTarget === 'pests') {
     setTimeout(() => { startNewPestInspection(); }, 150);
+  } else if (tabTarget === 'furniture') {
+    setTimeout(() => {
+      if (targetId) quickSelectFurnitureForClean(targetId);
+    }, 150);
   }
 }
 
@@ -2907,7 +2913,8 @@ function renderTabSpecificAlerts() {
     { tab: 'cleaning_walls', elId: 'tab-alert-cleaning_walls' },
     { tab: 'cleaning_windows', elId: 'tab-alert-cleaning_windows' },
     { tab: 'cleaning_warehouse', elId: 'tab-alert-cleaning_warehouse' },
-    { tab: 'pests', elId: 'tab-alert-pests' }
+    { tab: 'pests', elId: 'tab-alert-pests' },
+    { tab: 'furniture', elId: 'tab-alert-furniture' }
   ];
 
   tabsToCheck.forEach(item => {
@@ -3021,6 +3028,8 @@ async function executeAdminResetHaccp() {
       await loadHaccpCleaning('magazzino');
     } else if (currentHaccpTab === 'pests' && typeof loadHaccpPests === 'function') {
       await loadHaccpPests();
+    } else if (currentHaccpTab === 'furniture' && typeof loadHaccpFurniture === 'function') {
+      await loadHaccpFurniture();
     }
 
     if (typeof lucide !== 'undefined' && lucide.createIcons) {
@@ -3036,6 +3045,457 @@ async function executeAdminResetHaccp() {
       if (typeof lucide !== 'undefined' && lucide.createIcons) lucide.createIcons();
     }
   }
+}
+
+// ==========================================
+// 8.5 HACCP: PULIZIA MOBILI E PIANI DI LAVORO (CADENZA 7 GIORNI & ETICHETTE M1, M2...)
+// ==========================================
+let cachedFurniture = [];
+let cachedNextFurnitureCode = 'M1';
+
+async function loadHaccpFurniture() {
+  const btnAdd = document.getElementById('btn-add-furniture');
+  if (btnAdd) {
+    if (userHasPermission('haccp.furniture.manage')) btnAdd.classList.remove('hidden');
+    else btnAdd.classList.add('hidden');
+  }
+
+  const recordCard = document.getElementById('card-record-furniture');
+  if (recordCard) {
+    if (userHasPermission('haccp.furniture.record')) recordCard.classList.remove('hidden');
+    else recordCard.classList.add('hidden');
+  }
+
+  // Pre-imposta operatore e data/ora nel form rapido
+  const opInput = document.getElementById('furniture-operatore');
+  if (opInput && !opInput.value) {
+    opInput.value = currentUser?.full_name || currentUser?.username || '';
+  }
+  const dtInput = document.getElementById('furniture-datetime');
+  if (dtInput) {
+    dtInput.value = formatDateTimeLocal(new Date());
+  }
+
+  try {
+    const res = await authFetch(`/api/haccp/furniture/list?sede_id=${activeVenueId}`);
+    if (!res.ok) throw new Error('Impossibile caricare l\'elenco dei mobili.');
+    const data = await res.json();
+    cachedFurniture = data.furniture || [];
+    cachedNextFurnitureCode = data.prossimo_codice || 'M1';
+
+    const container = document.getElementById('furniture-cards-container');
+    const selectEl = document.getElementById('furniture-select-mobile');
+    const filterEl = document.getElementById('furniture-history-filter');
+
+    if (container) {
+      if (cachedFurniture.length === 0) {
+        container.innerHTML = `
+          <div class="col-span-full p-8 text-center bg-white rounded-2xl border border-dashed border-slate-300 text-slate-500">
+            <p class="font-bold text-sm">Nessun mobile o piano di lavoro configurato per questo locale.</p>
+            <p class="text-xs mt-1 text-slate-400">Clicca su "+ Aggiungi Nuovo Mobile" per censire il primo piano (es. M1 - Banco Bar).</p>
+          </div>
+        `;
+      } else {
+        container.innerHTML = cachedFurniture.map(f => {
+          const isOverdue = f.is_scaduto;
+          const statusBadge = isOverdue
+            ? `<span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-black bg-rose-100 text-rose-800 border border-rose-300 animate-pulse">
+                <i data-lucide="alert-triangle" class="w-3.5 h-3.5"></i>
+                <span>${escapeHtml(f.overdue_text || 'Scaduto: da pulire')}</span>
+               </span>`
+            : `<span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-bold bg-emerald-100 text-emerald-800 border border-emerald-300">
+                <i data-lucide="check-circle" class="w-3.5 h-3.5"></i>
+                <span>Pulito • Scade il ${f.prossima_scadenza_label}</span>
+               </span>`;
+
+          const lastDateStr = f.ultima_data ? formatDisplayDateTime(f.ultima_data) : 'Nessuna registrazione';
+          const lastOpStr = f.ultimo_operatore ? escapeHtml(f.ultimo_operatore) : '--';
+
+          return `
+            <div class="bg-white rounded-2xl border-2 ${isOverdue ? 'border-rose-400 shadow-md bg-rose-50/20' : 'border-slate-200'} p-5 flex flex-col justify-between hover:shadow-lg transition-all space-y-4">
+              <div>
+                <div class="flex items-start justify-between gap-2">
+                  <div class="flex items-center space-x-2.5">
+                    <span class="px-3 py-1 rounded-xl bg-purple-600 text-white font-mono font-black text-sm tracking-wider shadow-xs">
+                      ${escapeHtml(f.codice)}
+                    </span>
+                    <div>
+                      <h4 class="font-extrabold text-slate-900 text-base leading-tight">${escapeHtml(f.nome)}</h4>
+                      <span class="text-[11px] text-purple-700 font-semibold">Sanificazione settimanale (7gg)</span>
+                    </div>
+                  </div>
+                  ${userHasPermission('haccp.furniture.manage') ? `
+                    <button onclick="openEditFurnitureModal(${f.id})" title="Modifica mobile" class="p-1.5 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-100 cursor-pointer">
+                      <i data-lucide="pencil" class="w-4 h-4"></i>
+                    </button>
+                  ` : ''}
+                </div>
+
+                <div class="mt-3">
+                  ${statusBadge}
+                </div>
+
+                <div class="mt-3.5 p-3 rounded-xl bg-slate-50 border border-slate-100 text-xs space-y-1">
+                  <div class="flex justify-between text-slate-600">
+                    <span>Ultima pulizia:</span>
+                    <strong class="font-mono text-slate-800">${lastDateStr}</strong>
+                  </div>
+                  <div class="flex justify-between text-slate-600">
+                    <span>Operatore:</span>
+                    <strong class="text-slate-800 truncate max-w-[150px]">${lastOpStr}</strong>
+                  </div>
+                  ${f.ultime_note ? `
+                    <div class="text-[11px] text-slate-500 italic pt-1 border-t border-slate-200/60 truncate" title="${escapeHtml(f.ultime_note)}">
+                      "${escapeHtml(f.ultime_note)}"
+                    </div>
+                  ` : ''}
+                </div>
+              </div>
+
+              <div class="pt-2 border-t border-slate-100 flex items-center justify-between gap-2">
+                <button type="button" onclick="printFurnitureLabel(${f.id})" class="px-3 py-2 rounded-xl text-xs font-bold text-purple-700 bg-purple-50 hover:bg-purple-100 border border-purple-200 flex items-center space-x-1.5 transition-colors cursor-pointer active:scale-95">
+                  <i data-lucide="printer" class="w-3.5 h-3.5"></i>
+                  <span>Etichetta</span>
+                </button>
+                <button type="button" onclick="quickSelectFurnitureForClean(${f.id})" class="flex-1 py-2 px-3 rounded-xl text-xs font-bold text-white bg-slate-900 hover:bg-slate-800 shadow-xs flex items-center justify-center space-x-1.5 transition-all cursor-pointer active:scale-95">
+                  <i data-lucide="sparkles" class="w-3.5 h-3.5 text-purple-300"></i>
+                  <span>Registra Pulizia</span>
+                </button>
+              </div>
+            </div>
+          `;
+        }).join('');
+      }
+    }
+
+    // Popola select del form registrazione
+    if (selectEl) {
+      const currentSelected = selectEl.value;
+      selectEl.innerHTML = cachedFurniture.map(f => `
+        <option value="${f.id}">${escapeHtml(f.codice)} - ${escapeHtml(f.nome)}</option>
+      `).join('');
+      if (currentSelected && cachedFurniture.some(f => f.id == currentSelected)) {
+        selectEl.value = currentSelected;
+      }
+    }
+
+    // Popola filtro storico
+    if (filterEl) {
+      const currentFilter = filterEl.value;
+      filterEl.innerHTML = `
+        <option value="">Tutti i mobili (${cachedFurniture.length})</option>
+        ${cachedFurniture.map(f => `<option value="${f.id}">${escapeHtml(f.codice)} - ${escapeHtml(f.nome)}</option>`).join('')}
+      `;
+      if (currentFilter) filterEl.value = currentFilter;
+    }
+
+    await loadFurnitureHistory();
+    renderTabSpecificAlerts();
+    lucide.createIcons();
+  } catch (err) {
+    console.error('Errore caricamento mobili HACCP:', err);
+    showToast(err.message || 'Errore nel caricamento dei mobili.', 'error');
+  }
+}
+
+function quickSelectFurnitureForClean(furnitureId) {
+  const selectEl = document.getElementById('furniture-select-mobile');
+  if (selectEl) {
+    selectEl.value = furnitureId;
+  }
+  const dtInput = document.getElementById('furniture-datetime');
+  if (dtInput) dtInput.value = formatDateTimeLocal(new Date());
+
+  const card = document.getElementById('card-record-furniture');
+  if (card) {
+    card.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    card.classList.add('ring-4', 'ring-purple-400');
+    setTimeout(() => {
+      card.classList.remove('ring-4', 'ring-purple-400');
+    }, 1200);
+  }
+}
+
+function openNewFurnitureModal() {
+  if (!userHasPermission('haccp.furniture.manage')) {
+    showToast('Non hai i permessi per configurare i mobili.', 'error');
+    return;
+  }
+  const codeInput = document.getElementById('furniture-new-code');
+  const nameInput = document.getElementById('furniture-new-name');
+  if (codeInput) codeInput.value = cachedNextFurnitureCode || 'M1';
+  if (nameInput) {
+    nameInput.value = '';
+    setTimeout(() => nameInput.focus(), 150);
+  }
+  openModal('modal-haccp-furniture');
+}
+
+async function handleSaveFurnitureSubmit(event) {
+  event.preventDefault();
+  const code = (document.getElementById('furniture-new-code')?.value || '').trim().toUpperCase();
+  const name = (document.getElementById('furniture-new-name')?.value || '').trim();
+
+  if (!code || !name) {
+    showToast('Codice e nome del mobile sono obbligatori.', 'error');
+    return;
+  }
+
+  try {
+    const res = await authFetch('/api/haccp/furniture', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        sede_id: activeVenueId,
+        codice: code,
+        nome: name
+      })
+    });
+    if (!res.ok) {
+      const err = await res.json();
+      throw new Error(err.detail || 'Errore durante la creazione del mobile.');
+    }
+    const data = await res.json();
+    closeModal('modal-haccp-furniture');
+    showToast(data.message || 'Nuovo mobile aggiunto con successo!', 'success');
+    await loadHaccpFurniture();
+    await loadHaccpAlerts();
+  } catch (err) {
+    console.error(err);
+    showToast(err.message || 'Errore nel salvataggio.', 'error');
+  }
+}
+
+function openEditFurnitureModal(furnitureId) {
+  if (!userHasPermission('haccp.furniture.manage')) {
+    showToast('Non hai i permessi per modificare i mobili.', 'error');
+    return;
+  }
+  const f = cachedFurniture.find(item => item.id === furnitureId);
+  if (!f) return;
+
+  document.getElementById('furniture-edit-id').value = f.id;
+  document.getElementById('furniture-edit-code').value = f.codice;
+  document.getElementById('furniture-edit-name').value = f.nome;
+  openModal('modal-edit-furniture');
+}
+
+async function handleEditFurnitureSubmit(event) {
+  event.preventDefault();
+  const id = document.getElementById('furniture-edit-id')?.value;
+  const code = (document.getElementById('furniture-edit-code')?.value || '').trim().toUpperCase();
+  const name = (document.getElementById('furniture-edit-name')?.value || '').trim();
+
+  if (!id || !code || !name) {
+    showToast('Codice e nome sono obbligatori.', 'error');
+    return;
+  }
+
+  try {
+    const res = await authFetch(`/api/haccp/furniture/${id}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ codice: code, nome: name })
+    });
+    if (!res.ok) {
+      const err = await res.json();
+      throw new Error(err.detail || 'Errore durante l\'aggiornamento del mobile.');
+    }
+    const data = await res.json();
+    closeModal('modal-edit-furniture');
+    showToast(data.message || 'Mobile aggiornato con successo!', 'success');
+    await loadHaccpFurniture();
+    await loadHaccpAlerts();
+  } catch (err) {
+    console.error(err);
+    showToast(err.message || 'Errore durante l\'aggiornamento.', 'error');
+  }
+}
+
+async function handleDeactivateFurniture() {
+  const id = document.getElementById('furniture-edit-id')?.value;
+  if (!id) return;
+  if (!confirm('Sei sicuro di voler disattivare questo mobile? Non comparirà più nel registro attivo.')) return;
+
+  try {
+    const res = await authFetch(`/api/haccp/furniture/${id}`, { method: 'DELETE' });
+    if (!res.ok) {
+      const err = await res.json();
+      throw new Error(err.detail || 'Errore durante la disattivazione del mobile.');
+    }
+    const data = await res.json();
+    closeModal('modal-edit-furniture');
+    showToast(data.message || 'Mobile disattivato con successo.', 'info');
+    await loadHaccpFurniture();
+    await loadHaccpAlerts();
+  } catch (err) {
+    console.error(err);
+    showToast(err.message || 'Errore durante la disattivazione.', 'error');
+  }
+}
+
+async function handleRecordFurnitureSubmit(event) {
+  event.preventDefault();
+  const mobileId = parseInt(document.getElementById('furniture-select-mobile')?.value);
+  const operatore = (document.getElementById('furniture-operatore')?.value || '').trim();
+  const dtVal = document.getElementById('furniture-datetime')?.value;
+  const note = (document.getElementById('furniture-note')?.value || '').trim();
+
+  if (!mobileId || !operatore || !dtVal) {
+    showToast('Tutti i campi obbligatori contrassegnati con * devono essere compilati.', 'error');
+    return;
+  }
+
+  const datePart = dtVal.slice(0, 10);
+  const timePart = dtVal.slice(11, 16);
+
+  try {
+    const res = await authFetch('/api/haccp/furniture/record', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        sede_id: activeVenueId,
+        mobile_id: mobileId,
+        data_pulizia: datePart,
+        ora_pulizia: timePart,
+        operatore: operatore,
+        note: note || undefined
+      })
+    });
+    if (!res.ok) {
+      const err = await res.json();
+      throw new Error(err.detail || 'Errore durante il salvataggio della pulizia.');
+    }
+    const data = await res.json();
+    showToast(data.message || 'Pulizia e sanificazione mobile registrata con successo!', 'success');
+    const noteEl = document.getElementById('furniture-note');
+    if (noteEl) noteEl.value = '';
+
+    await loadHaccpFurniture();
+    await loadHaccpAlerts();
+  } catch (err) {
+    console.error(err);
+    showToast(err.message || 'Errore salvataggio registrazione.', 'error');
+  }
+}
+
+async function loadFurnitureHistory() {
+  const filterEl = document.getElementById('furniture-history-filter');
+  const mobileId = filterEl ? filterEl.value : '';
+  const tbody = document.getElementById('furniture-history-table-body');
+  if (!tbody) return;
+
+  try {
+    let url = `/api/haccp/furniture/history?sede_id=${activeVenueId}`;
+    if (mobileId) url += `&mobile_id=${encodeURIComponent(mobileId)}`;
+    const res = await authFetch(url);
+    if (!res.ok) return;
+    const data = await res.json();
+    const records = data.records || data.history || [];
+
+    if (records.length === 0) {
+      tbody.innerHTML = `
+        <tr>
+          <td colspan="5" class="py-6 text-center text-slate-400 italic">
+            Nessun intervento di pulizia registrato per la selezione.
+          </td>
+        </tr>
+      `;
+      return;
+    }
+
+    tbody.innerHTML = records.map(r => {
+      const dtFormatted = formatDisplayDateTime(`${r.data_pulizia} ${r.ora_pulizia || '00:00'}`);
+      return `
+        <tr class="hover:bg-slate-50/80 transition-colors">
+          <td class="py-3 px-4 font-mono font-medium text-slate-800 whitespace-nowrap">${dtFormatted}</td>
+          <td class="py-3 px-4 whitespace-nowrap">
+            <span class="px-2.5 py-0.5 rounded-lg bg-purple-100 text-purple-800 font-mono font-bold text-xs">
+              ${escapeHtml(r.mobile_codice || '--')}
+            </span>
+          </td>
+          <td class="py-3 px-4 font-bold text-slate-900">${escapeHtml(r.mobile_nome || '--')}</td>
+          <td class="py-3 px-4 text-slate-700 whitespace-nowrap">${escapeHtml(r.operatore)}</td>
+          <td class="py-3 px-4 text-slate-600 text-xs italic">${escapeHtml(r.note || '--')}</td>
+        </tr>
+      `;
+    }).join('');
+  } catch (err) {
+    console.error('Errore caricamento storico pulizia mobili:', err);
+  }
+}
+
+function printFurnitureLabel(furnitureId) {
+  const f = cachedFurniture.find(item => item.id === furnitureId);
+  if (!f) {
+    showToast('Mobile non trovato per la stampa etichetta.', 'error');
+    return;
+  }
+  renderAndPrintFurnitureLabels([f]);
+}
+
+function printAllFurnitureLabels() {
+  if (!cachedFurniture || cachedFurniture.length === 0) {
+    showToast('Nessun mobile presente da stampare.', 'info');
+    return;
+  }
+  renderAndPrintFurnitureLabels(cachedFurniture);
+}
+
+function renderAndPrintFurnitureLabels(items) {
+  const wrapper = document.getElementById('printable-label-wrapper');
+  if (!wrapper) return;
+
+  const venueName = activeVenueId === 1 ? 'Krügel – Lavis' : 'Cafè L’Incontro – Pergine';
+  wrapper.innerHTML = '';
+
+  items.forEach(f => {
+    const div = document.createElement('div');
+    div.className = 'haccp-printable-single-label';
+    div.style.width = '60mm';
+    div.style.minHeight = '40mm';
+    div.style.border = '2.5px solid #000';
+    div.style.padding = '2.5mm 3.5mm';
+    div.style.fontFamily = '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif';
+    div.style.boxSizing = 'border-box';
+    div.style.display = 'flex';
+    div.style.flexDirection = 'column';
+    div.style.justifyContent = 'space-between';
+    div.style.background = '#fff';
+    div.style.color = '#000';
+    div.style.pageBreakAfter = 'always';
+
+    div.innerHTML = `
+      <div>
+        <div style="font-size: 7.5pt; font-weight: 800; text-transform: uppercase; border-bottom: 1.5px solid #000; padding-bottom: 0.8mm; display: flex; justify-content: space-between; align-items: center;">
+          <span style="letter-spacing: 0.4px;">${escapeHtml(venueName)}</span>
+          <span style="background: #000; color: #fff; font-size: 7pt; font-weight: 900; padding: 0.5mm 1.5mm; border-radius: 2px;">HACCP</span>
+        </div>
+        <div style="display: flex; align-items: center; gap: 3mm; margin-top: 2mm;">
+          <div style="font-size: 26pt; font-family: monospace; font-weight: 900; border: 2.5px solid #000; padding: 0.5mm 2.5mm; border-radius: 4px; line-height: 1; text-align: center; min-width: 14mm;">
+            ${escapeHtml(f.codice)}
+          </div>
+          <div style="flex: 1; min-width: 0;">
+            <div style="font-size: 6.5pt; font-weight: bold; text-transform: uppercase; color: #333;">PIANO / MOBILE:</div>
+            <div style="font-size: 10.5pt; font-weight: 900; text-transform: uppercase; line-height: 1.15; word-break: break-word;">
+              ${escapeHtml(f.nome)}
+            </div>
+          </div>
+        </div>
+      </div>
+      <div style="border-top: 1.5px dashed #000; padding-top: 1mm; margin-top: 1.5mm; display: flex; justify-content: space-between; align-items: center;">
+        <span style="font-size: 7pt; font-weight: 800; text-transform: uppercase;">SANIFICAZIONE PERIODICA:</span>
+        <span style="font-size: 7.5pt; font-weight: 900; background: #eee; padding: 0.5mm 2mm; border-radius: 2px;">OGNI 7 GIORNI</span>
+      </div>
+    `;
+    wrapper.appendChild(div);
+  });
+
+  wrapper.classList.remove('hidden');
+  window.print();
+  setTimeout(() => {
+    wrapper.classList.add('hidden');
+  }, 1000);
 }
 
 // ==========================================

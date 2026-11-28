@@ -891,6 +891,23 @@
                 <i data-lucide="arrow-right" class="w-4 h-4 transform group-hover:translate-x-1 transition-transform"></i>
               </div>
             </div>
+
+            <!-- Card 9: Pulizia Mobili e Piani di Lavoro -->
+            <div id="haccp-card-furniture" onclick="openHaccpFunction('furniture')" class="bg-white p-5 rounded-2xl border-2 border-slate-200 hover:border-purple-500 hover:shadow-xl transition-all cursor-pointer group flex flex-col justify-between active:scale-[0.98]">
+              <div>
+                <div class="w-12 h-12 rounded-xl bg-purple-50 text-purple-600 group-hover:bg-purple-600 group-hover:text-white flex items-center justify-center transition-all mb-3 text-2xl shadow-xs">
+                  🗄️
+                </div>
+                <h3 class="text-base font-bold text-slate-900 group-hover:text-purple-700 transition-colors">Pulizia Mobili</h3>
+                <p class="text-xs text-slate-500 mt-1 leading-relaxed">
+                  Sanificazione settimanale (7 giorni) di mobili e piani numerati (M1, M2...) e stampa etichette identificative.
+                </p>
+              </div>
+              <div class="mt-4 pt-3 border-t border-slate-100 flex items-center justify-between text-xs font-bold text-purple-600">
+                <span>Apri registro mobili</span>
+                <i data-lucide="arrow-right" class="w-4 h-4 transform group-hover:translate-x-1 transition-transform"></i>
+              </div>
+            </div>
           </div>
         </div>
 
@@ -1769,6 +1786,110 @@
           </div>
         </div>
 
+        <!-- 2.9 TAB PULIZIA MOBILI E PIANI DI LAVORO -->
+        <div id="haccp-subview-furniture" class="space-y-6 hidden">
+          <div class="flex items-center justify-between bg-white p-3.5 rounded-2xl border border-slate-200 shadow-xs">
+            <button onclick="backToHaccpHub()" class="px-4 py-2 rounded-xl text-xs font-bold text-slate-800 bg-slate-100 hover:bg-slate-200 active:bg-slate-300 border border-slate-300 flex items-center space-x-2 transition-all cursor-pointer shadow-xs active:scale-[0.98]">
+              <i data-lucide="arrow-left" class="w-4 h-4 text-slate-600"></i>
+              <span>← Torna al Menù HACCP</span>
+            </button>
+            <div class="flex items-center space-x-2">
+              <span class="text-xs font-bold text-slate-400 uppercase tracking-wider">HACCP</span>
+              <span class="text-slate-300">•</span>
+              <span class="text-sm font-extrabold text-purple-700">🗄️ Pulizia Mobili & Piani di Lavoro</span>
+            </div>
+          </div>
+
+          <!-- Avviso tab-specifico per mobili scaduti -->
+          <div id="tab-alert-furniture" class="hidden"></div>
+
+          <!-- Header Mobili -->
+          <div class="flex flex-wrap items-center justify-between gap-3 bg-white p-4 rounded-2xl border border-slate-200 shadow-xs">
+            <div>
+              <h3 class="text-base font-bold text-slate-900">Registro Sanificazione e Pulizia Mobili</h3>
+              <p class="text-xs text-slate-500">Numerazione progressiva (M1, M2...), controllo scadenza ogni 7 giorni e stampa etichette identificative</p>
+            </div>
+            <div class="flex items-center space-x-2">
+              <button onclick="printAllFurnitureLabels()" class="px-3.5 py-2 rounded-xl text-xs font-bold text-slate-700 bg-white hover:bg-slate-50 border border-slate-300 transition-colors flex items-center space-x-1.5 cursor-pointer shadow-xs">
+                <i data-lucide="printer" class="w-4 h-4 text-purple-600"></i>
+                <span>Stampa Tutte le Etichette</span>
+              </button>
+              <button id="btn-add-furniture" onclick="openNewFurnitureModal()" class="px-3.5 py-2 rounded-xl text-xs font-bold text-slate-700 bg-slate-100 hover:bg-slate-200 border border-slate-300 transition-colors hidden flex items-center space-x-1.5 cursor-pointer">
+                <i data-lucide="plus-circle" class="w-4 h-4 text-purple-600"></i>
+                <span>+ Aggiungi Nuovo Mobile</span>
+              </button>
+            </div>
+          </div>
+
+          <!-- Cards Mobili Attivi -->
+          <div id="furniture-cards-container" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4"></div>
+
+          <!-- Form Rapido Registra Pulizia Mobile -->
+          <div id="card-record-furniture" class="bg-white p-6 rounded-2xl border-2 border-purple-200 shadow-sm space-y-4">
+            <h4 class="font-bold text-base text-slate-900 flex items-center space-x-2">
+              <i data-lucide="sparkles" class="w-5 h-5 text-purple-600"></i>
+              <span>Registra Sanificazione e Pulizia Mobile</span>
+            </h4>
+
+            <form onsubmit="handleRecordFurnitureSubmit(event)" class="space-y-4">
+              <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div>
+                  <label class="block text-xs font-bold uppercase text-slate-600 mb-1">Mobile / Piano di Lavoro *</label>
+                  <select id="furniture-select-mobile" required class="w-full text-base px-3 py-2.5 rounded-xl border border-slate-300 bg-white"></select>
+                </div>
+
+                <div>
+                  <label class="block text-xs font-bold uppercase text-slate-600 mb-1">Operatore *</label>
+                  <input type="text" id="furniture-operatore" required placeholder="Nome operatore" class="w-full text-base px-3 py-2.5 rounded-xl border border-slate-300">
+                </div>
+
+                <div>
+                  <label class="block text-xs font-bold uppercase text-slate-600 mb-1">Data &amp; Ora Intervento *</label>
+                  <input type="datetime-local" id="furniture-datetime" required class="w-full text-base px-3 py-2 rounded-xl border border-slate-300">
+                </div>
+              </div>
+
+              <div>
+                <label class="block text-xs font-bold uppercase text-slate-600 mb-1">Note / Prodotti Utilizzati (Opzionale)</label>
+                <input type="text" id="furniture-note" placeholder="es. Sgrassato e sanificato con prodotto idoneo a contatto alimenti..." class="w-full text-sm px-3.5 py-2.5 rounded-xl border border-slate-300">
+              </div>
+
+              <div class="flex justify-end pt-2">
+                <button type="submit" class="w-full sm:w-auto py-3.5 px-8 rounded-xl text-base font-bold text-white bg-slate-900 hover:bg-slate-800 transition-colors shadow-md flex items-center justify-center space-x-2 cursor-pointer">
+                  <i data-lucide="check" class="w-5 h-5 text-emerald-400"></i>
+                  <span>Salva Registrazione Pulizia</span>
+                </button>
+              </div>
+            </form>
+          </div>
+
+          <!-- Storico Pulizia Mobili -->
+          <div class="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
+            <div class="p-4 border-b border-slate-100 flex flex-wrap items-center justify-between gap-3 bg-slate-50">
+              <h4 class="font-bold text-sm text-slate-800">Storico Registrazioni Pulizia Mobili</h4>
+              <div class="flex items-center space-x-2">
+                <select id="furniture-history-filter" onchange="loadFurnitureHistory()" class="text-xs px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white">
+                  <option value="">Tutti i mobili</option>
+                </select>
+              </div>
+            </div>
+            <div class="overflow-x-auto">
+              <table class="w-full text-left text-xs border-collapse">
+                <thead>
+                  <tr class="bg-slate-100/70 text-slate-600 font-semibold uppercase tracking-wider">
+                    <th class="py-2.5 px-4">Data &amp; Ora</th>
+                    <th class="py-2.5 px-4">Codice</th>
+                    <th class="py-2.5 px-4">Mobile / Piano</th>
+                    <th class="py-2.5 px-4">Operatore</th>
+                    <th class="py-2.5 px-4">Note / Prodotti</th>
+                  </tr>
+                </thead>
+                <tbody id="furniture-history-table-body" class="divide-y divide-slate-100"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+
       </div>
 
     </main>
@@ -2326,6 +2447,98 @@
     </div>
   </div>
 
+  <!-- MODAL: AGGIUNGI MOBILE HACCP -->
+  <div id="modal-haccp-furniture" class="fixed inset-0 z-50 overflow-y-auto bg-slate-900/50 backdrop-blur-sm flex items-center justify-center hidden p-4">
+    <div class="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-md overflow-hidden animate-scale-in">
+      <div class="p-4 border-b border-slate-200 flex items-center justify-between bg-slate-50">
+        <div class="flex items-center space-x-2">
+          <div class="w-8 h-8 rounded-lg bg-purple-100 text-purple-700 flex items-center justify-center">
+            <i data-lucide="plus-circle" class="w-5 h-5"></i>
+          </div>
+          <div>
+            <h3 class="font-bold text-base text-slate-900">Aggiungi Nuovo Mobile</h3>
+            <p class="text-[11px] text-slate-500">Assegna codice progressivo (M1, M2...) e nome</p>
+          </div>
+        </div>
+        <button onclick="closeModal('modal-haccp-furniture')" class="p-1 rounded-lg text-slate-400 hover:text-slate-600 cursor-pointer">
+          <i data-lucide="x" class="w-5 h-5"></i>
+        </button>
+      </div>
+
+      <form onsubmit="handleSaveFurnitureSubmit(event)" class="p-5 space-y-4 text-xs">
+        <div>
+          <label class="block font-bold text-slate-800 mb-1">Codice Progressivo Mobile *</label>
+          <input type="text" id="furniture-new-code" required placeholder="es. M1" class="w-full text-base font-mono font-bold px-3.5 py-2.5 rounded-xl border border-slate-300 focus:ring-2 focus:ring-purple-500 uppercase">
+          <p class="text-[11px] text-slate-500 mt-1">Generato automaticamente in base all'elenco attuale o personalizzabile.</p>
+        </div>
+
+        <div>
+          <label class="block font-bold text-slate-800 mb-1">Nome Mobile / Piano di Lavoro *</label>
+          <input type="text" id="furniture-new-name" required placeholder="es. Mobile Banco Bar, Tavolo Acciaio Cucina 1..." class="w-full text-sm px-3.5 py-2.5 rounded-xl border border-slate-300 focus:ring-2 focus:ring-purple-500">
+        </div>
+
+        <p class="text-[11px] text-purple-900 bg-purple-50 p-2.5 rounded-xl border border-purple-200 leading-relaxed">
+          ℹ️ <strong>Cadenza controllo:</strong> L'avviso di scadenza per la sanificazione del mobile è impostato su <strong>7 giorni</strong>. Dopo il salvataggio potrai stampare l'etichetta adesiva con codice e nome da applicare sul mobile.
+        </p>
+
+        <div class="pt-3 flex justify-end space-x-2 border-t border-slate-200">
+          <button type="button" onclick="closeModal('modal-haccp-furniture')" class="px-4 py-2.5 text-xs font-semibold rounded-xl text-slate-600 hover:bg-slate-100 cursor-pointer">Annulla</button>
+          <button type="submit" class="px-6 py-2.5 text-xs font-bold rounded-xl bg-purple-600 text-white hover:bg-purple-700 shadow-sm flex items-center space-x-1.5 cursor-pointer">
+            <i data-lucide="check" class="w-4 h-4"></i>
+            <span>Salva Mobile</span>
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL: MODIFICA MOBILE HACCP -->
+  <div id="modal-edit-furniture" class="fixed inset-0 z-50 overflow-y-auto bg-slate-900/50 backdrop-blur-sm flex items-center justify-center hidden p-4">
+    <div class="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-md overflow-hidden animate-scale-in">
+      <div class="p-4 border-b border-slate-200 flex items-center justify-between bg-slate-50">
+        <div class="flex items-center space-x-2">
+          <div class="w-8 h-8 rounded-lg bg-blue-100 text-blue-700 flex items-center justify-center">
+            <i data-lucide="settings" class="w-5 h-5"></i>
+          </div>
+          <div>
+            <h3 class="font-bold text-base text-slate-900">Modifica Mobile</h3>
+            <p class="text-[11px] text-slate-500">Aggiorna codice identificativo o nome mobile</p>
+          </div>
+        </div>
+        <button onclick="closeModal('modal-edit-furniture')" class="p-1 rounded-lg text-slate-400 hover:text-slate-600 cursor-pointer">
+          <i data-lucide="x" class="w-5 h-5"></i>
+        </button>
+      </div>
+
+      <form onsubmit="handleEditFurnitureSubmit(event)" class="p-5 space-y-4 text-xs">
+        <input type="hidden" id="furniture-edit-id">
+        <div>
+          <label class="block font-bold text-slate-800 mb-1">Codice Mobile *</label>
+          <input type="text" id="furniture-edit-code" required class="w-full text-base font-mono font-bold px-3.5 py-2.5 rounded-xl border border-slate-300 focus:ring-2 focus:ring-blue-500 uppercase">
+        </div>
+
+        <div>
+          <label class="block font-bold text-slate-800 mb-1">Nome Mobile / Piano *</label>
+          <input type="text" id="furniture-edit-name" required class="w-full text-base px-3.5 py-2.5 rounded-xl border border-slate-300 focus:ring-2 focus:ring-blue-500">
+        </div>
+
+        <div class="pt-3 flex items-center justify-between border-t border-slate-200">
+          <button type="button" onclick="handleDeactivateFurniture()" class="px-3.5 py-2 text-xs font-semibold rounded-xl text-rose-600 hover:bg-rose-50 border border-rose-200 flex items-center space-x-1.5 cursor-pointer">
+            <i data-lucide="trash-2" class="w-4 h-4"></i>
+            <span>Disattiva Mobile</span>
+          </button>
+          <div class="flex items-center space-x-2">
+            <button type="button" onclick="closeModal('modal-edit-furniture')" class="px-4 py-2 text-xs font-semibold rounded-xl text-slate-600 hover:bg-slate-100 cursor-pointer">Annulla</button>
+            <button type="submit" class="px-5 py-2 text-xs font-bold rounded-xl bg-blue-600 text-white hover:bg-blue-700 shadow-sm flex items-center space-x-1.5 cursor-pointer">
+              <i data-lucide="check" class="w-4 h-4"></i>
+              <span>Salva Modifiche</span>
+            </button>
+          </div>
+        </div>
+      </form>
+    </div>
+  </div>
+
   <!-- MODAL: REGISTRA PULIZIA GENERALE (MURI, VETRI, MAGAZZINO) -->
   <div id="modal-record-general-cleaning" class="fixed inset-0 z-50 overflow-y-auto bg-slate-900/50 backdrop-blur-sm flex items-center justify-center hidden p-4">
     <div class="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-md overflow-hidden">
@@ -2499,6 +2712,6 @@
   </div>
 
   <!-- Scripts (con parametro versione per forzare il refresh della cache browser) -->
-  <script src="/static/js/app.js?v=20261128_fridge_temp_targets_v9"></script>
+  <script src="/static/js/app.js?v=20261128_furniture_cleaning_v10"></script>
 </body>
 </html>

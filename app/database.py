@@ -40,6 +40,10 @@ ALL_PERMISSIONS = [
     # HACCP - Monitoraggio infestanti
     ("haccp.pests.view", "HACCP – Monitoraggio infestanti", "Consultare lo storico"),
     ("haccp.pests.record", "HACCP – Monitoraggio infestanti", "Registrare la verifica"),
+    # HACCP - Pulizia mobili
+    ("haccp.furniture.view", "HACCP – Pulizia mobili", "Consultare lo storico pulizia mobili"),
+    ("haccp.furniture.record", "HACCP – Pulizia mobili", "Registrare la pulizia mobili"),
+    ("haccp.furniture.manage", "HACCP – Pulizia mobili", "Configurare e aggiungere mobili"),
 ]
 
 def get_db():
@@ -412,6 +416,36 @@ def init_db():
     );
     """)
 
+    # 12. Anagrafica Mobili & Piani di Lavoro (Codici M1, M2, M3...)
+    cursor.execute("""
+    CREATE TABLE IF NOT EXISTS haccp_mobili (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        sede_id INTEGER NOT NULL,
+        codice TEXT NOT NULL, -- es. M1, M2, M3
+        nome TEXT NOT NULL,   -- es. Banco Bar, Mobile Acciaio Cucina 1
+        is_active INTEGER DEFAULT 1,
+        ordine INTEGER DEFAULT 10,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        FOREIGN KEY (sede_id) REFERENCES sedi (id) ON DELETE CASCADE
+    );
+    """)
+
+    # 13. Registrazioni Pulizia Mobili (avviso scadenza ogni 7 giorni)
+    cursor.execute("""
+    CREATE TABLE IF NOT EXISTS haccp_pulizia_mobili (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        sede_id INTEGER NOT NULL,
+        mobile_id INTEGER NOT NULL,
+        data_pulizia DATE NOT NULL,
+        ora_pulizia TIME NOT NULL,
+        operatore TEXT NOT NULL,
+        note TEXT,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        FOREIGN KEY (sede_id) REFERENCES sedi (id) ON DELETE CASCADE,
+        FOREIGN KEY (mobile_id) REFERENCES haccp_mobili (id) ON DELETE CASCADE
+    );
+    """)
+
     # Migrazioni dinamiche colonne haccp_etichette (protette da concorrenza multi-worker)
     try:
         cursor.execute("PRAGMA table_info(haccp_etichette)")
@@ -610,7 +644,8 @@ def seed_default_users(cursor):
         "haccp.cleaning.walls.view", "haccp.cleaning.walls.record",
         "haccp.cleaning.windows.view", "haccp.cleaning.windows.record",
         "haccp.cleaning.warehouse.view", "haccp.cleaning.warehouse.record",
-        "haccp.pests.view", "haccp.pests.record"
+        "haccp.pests.view", "haccp.pests.record",
+        "haccp.furniture.view", "haccp.furniture.record", "haccp.furniture.manage"
     ]
     for p in haccp_perms:
         cursor.execute("""
@@ -679,3 +714,33 @@ def seed_default_haccp(cursor):
                 INSERT INTO haccp_prodotti_etichette (sede_id, nome_prodotto, durata_ore, categoria)
                 VALUES (?, ?, ?, ?)
                 """, (sede_id, nome, durata, cat))
+
+    # Inizializza Mobili & Piani di Lavoro di default per ciascun locale se assenti
+    mobili_sede1 = [
+        ("M1", "Banco Bar & Spina Birre", 1),
+        ("M2", "Mobile Acciaio Cucina 1 (Zona Fuochi)", 2),
+        ("M3", "Mobile Acciaio Cucina 2 (Zona Impiattamento)", 3),
+        ("M4", "Tavolo Lavoro Pizzeria & Banco Pizze", 4),
+        ("M5", "Mobile Lavaggio & Zona Stoviglie", 5),
+    ]
+    mobili_sede2 = [
+        ("M1", "Banco Bar & Macchina Caffè", 1),
+        ("M2", "Mobile Retrobanco & Esposizione", 2),
+        ("M3", "Tavolo Acciaio Cucina & Preparazioni", 3),
+        ("M4", "Mobile Dispensa & Scorte", 4),
+    ]
+    for sede_id, mob_list in [(1, mobili_sede1), (2, mobili_sede2)]:
+        cursor.execute("SELECT COUNT(*) as cnt FROM haccp_mobili WHERE sede_id = ?", (sede_id,))
+        if cursor.fetchone()["cnt"] == 0:
+            now_d = datetime.now().strftime("%Y-%m-%d")
+            now_t = datetime.now().strftime("%H:%M")
+            for cod, nome, ordn in mob_list:
+                cursor.execute("""
+                    INSERT INTO haccp_mobili (sede_id, codice, nome, ordine)
+                    VALUES (?, ?, ?, ?)
+                """, (sede_id, cod, nome, ordn))
+                m_id = cursor.lastrowid
+                cursor.execute("""
+                    INSERT INTO haccp_pulizia_mobili (sede_id, mobile_id, data_pulizia, ora_pulizia, operatore, note)
+                    VALUES (?, ?, ?, ?, 'Amministratore di Sistema', 'Attivazione iniziale e sanificazione mobile')
+                """, (sede_id, m_id, now_d, now_t))
