@@ -412,66 +412,79 @@ def init_db():
     );
     """)
 
-    # Migrazioni dinamiche colonne haccp_etichette
-    cursor.execute("PRAGMA table_info(haccp_etichette)")
-    cols_etichette = [r["name"] for r in cursor.fetchall()]
-    if "lotto_originale" not in cols_etichette:
-        cursor.execute("ALTER TABLE haccp_etichette ADD COLUMN lotto_originale TEXT")
-    if "lotto_interno" not in cols_etichette:
-        cursor.execute("ALTER TABLE haccp_etichette ADD COLUMN lotto_interno TEXT")
-    if "numero_pezzi" not in cols_etichette:
-        cursor.execute("ALTER TABLE haccp_etichette ADD COLUMN numero_pezzi INTEGER DEFAULT 1")
-    if "numero_pezzo" not in cols_etichette:
-        cursor.execute("ALTER TABLE haccp_etichette ADD COLUMN numero_pezzo INTEGER DEFAULT 1")
-    if "lotto_id" not in cols_etichette:
-        cursor.execute("ALTER TABLE haccp_etichette ADD COLUMN lotto_id INTEGER")
+    # Migrazioni dinamiche colonne haccp_etichette (protette da concorrenza multi-worker)
+    try:
+        cursor.execute("PRAGMA table_info(haccp_etichette)")
+        cols_etichette = [r["name"] for r in cursor.fetchall()]
+        if "lotto_originale" not in cols_etichette:
+            cursor.execute("ALTER TABLE haccp_etichette ADD COLUMN lotto_originale TEXT")
+        if "lotto_interno" not in cols_etichette:
+            cursor.execute("ALTER TABLE haccp_etichette ADD COLUMN lotto_interno TEXT")
+        if "numero_pezzi" not in cols_etichette:
+            cursor.execute("ALTER TABLE haccp_etichette ADD COLUMN numero_pezzi INTEGER DEFAULT 1")
+        if "numero_pezzo" not in cols_etichette:
+            cursor.execute("ALTER TABLE haccp_etichette ADD COLUMN numero_pezzo INTEGER DEFAULT 1")
+        if "lotto_id" not in cols_etichette:
+            cursor.execute("ALTER TABLE haccp_etichette ADD COLUMN lotto_id INTEGER")
+        conn.commit()
+    except Exception as e:
+        print(f"[Init DB] Nota migrazione etichette: {e}")
 
-    # Migrazione dinamica colonne e allineamento temperature haccp_frigoriferi
-    cursor.execute("PRAGMA table_info(haccp_frigoriferi)")
-    cols_frigoriferi = [r["name"] for r in cursor.fetchall()]
-    if "temperatura_target" not in cols_frigoriferi:
-        cursor.execute("ALTER TABLE haccp_frigoriferi ADD COLUMN temperatura_target REAL DEFAULT 4.0")
+    # Migrazione dinamica colonne e allineamento temperature haccp_frigoriferi (protette da concorrenza multi-worker)
+    try:
+        cursor.execute("PRAGMA table_info(haccp_frigoriferi)")
+        cols_frigoriferi = [r["name"] for r in cursor.fetchall()]
+        if "temperatura_target" not in cols_frigoriferi:
+            cursor.execute("ALTER TABLE haccp_frigoriferi ADD COLUMN temperatura_target REAL DEFAULT 4.0")
+        conn.commit()
+    except Exception as e:
+        print(f"[Init DB] Colonna temperatura_target già presente o gestita: {e}")
 
     # Tabella tracciamento migrazioni di sistema
-    cursor.execute("""
-    CREATE TABLE IF NOT EXISTS schema_migrations (
-        version TEXT PRIMARY KEY,
-        applied_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-    );
-    """)
+    try:
+        cursor.execute("""
+        CREATE TABLE IF NOT EXISTS schema_migrations (
+            version TEXT PRIMARY KEY,
+            applied_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+        );
+        """)
+        conn.commit()
 
-    # Allineamento una-tantum: tutti i frighi positivi a 4.0°C (range 0.0 - 4.0) e i freezer a -18.0°C (range -24.0 - -18.0)
-    cursor.execute("SELECT version FROM schema_migrations WHERE version = '20261128_fridge_target_4_and_minus18'")
-    if not cursor.fetchone():
-        # Aggiorna tutti i freezer / surgelati
-        cursor.execute("""
-            UPDATE haccp_frigoriferi
-            SET temperatura_target = -18.0,
-                temperatura_min = -24.0,
-                temperatura_max = -18.0
-            WHERE LOWER(nome) LIKE '%freezer%' 
-               OR LOWER(nome) LIKE '%surgelat%' 
-               OR LOWER(nome) LIKE '%congelat%' 
-               OR LOWER(nome) LIKE '%pozzetto%'
-               OR temperatura_max <= 0
-               OR temperatura_min < -5
-        """)
-        # Aggiorna tutti i frigoriferi positivi
-        cursor.execute("""
-            UPDATE haccp_frigoriferi
-            SET temperatura_target = 4.0,
-                temperatura_min = 0.0,
-                temperatura_max = 4.0
-            WHERE NOT (
-                LOWER(nome) LIKE '%freezer%' 
-                OR LOWER(nome) LIKE '%surgelat%' 
-                OR LOWER(nome) LIKE '%congelat%' 
-                OR LOWER(nome) LIKE '%pozzetto%'
-                OR temperatura_max <= 0
-                OR temperatura_min < -5
-            )
-        """)
-        cursor.execute("INSERT OR REPLACE INTO schema_migrations (version) VALUES ('20261128_fridge_target_4_and_minus18')")
+        # Allineamento una-tantum: tutti i frighi positivi a 4.0°C (range 0.0 - 4.0) e i freezer a -18.0°C (range -24.0 - -18.0)
+        cursor.execute("SELECT version FROM schema_migrations WHERE version = '20261128_fridge_target_4_and_minus18'")
+        if not cursor.fetchone():
+            # Aggiorna tutti i freezer / surgelati
+            cursor.execute("""
+                UPDATE haccp_frigoriferi
+                SET temperatura_target = -18.0,
+                    temperatura_min = -24.0,
+                    temperatura_max = -18.0
+                WHERE LOWER(nome) LIKE '%freezer%' 
+                   OR LOWER(nome) LIKE '%surgelat%' 
+                   OR LOWER(nome) LIKE '%congelat%' 
+                   OR LOWER(nome) LIKE '%pozzetto%'
+                   OR temperatura_max <= 0
+                   OR temperatura_min < -5
+            """)
+            # Aggiorna tutti i frigoriferi positivi
+            cursor.execute("""
+                UPDATE haccp_frigoriferi
+                SET temperatura_target = 4.0,
+                    temperatura_min = 0.0,
+                    temperatura_max = 4.0
+                WHERE NOT (
+                    LOWER(nome) LIKE '%freezer%' 
+                    OR LOWER(nome) LIKE '%surgelat%' 
+                    OR LOWER(nome) LIKE '%congelat%' 
+                    OR LOWER(nome) LIKE '%pozzetto%'
+                    OR temperatura_max <= 0
+                    OR temperatura_min < -5
+                )
+            """)
+            cursor.execute("INSERT OR REPLACE INTO schema_migrations (version) VALUES ('20261128_fridge_target_4_and_minus18')")
+            conn.commit()
+    except Exception as e:
+        print(f"[Init DB] Nota allineamento schema_migrations: {e}")
 
     conn.commit()
 
