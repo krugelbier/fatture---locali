@@ -1235,10 +1235,16 @@ async function loadHaccpTemperature() {
     selFilter.innerHTML = '<option value="">Tutti i frigoriferi</option>';
 
     cachedFridges.forEach(f => {
+      const targetVal = (f.temperatura_target !== undefined && f.temperatura_target !== null) 
+        ? Number(f.temperatura_target) 
+        : Number(f.temperatura_massima !== undefined ? f.temperatura_massima : 4.0);
+      const isFreezer = targetVal <= 0 || (f.nome_frigorifero || '').toLowerCase().includes('freezer') || (f.nome_frigorifero || '').toLowerCase().includes('surgelat');
+
       // Option per select
       const opt = document.createElement('option');
       opt.value = f.id;
-      opt.textContent = `${f.nome_frigorifero} (${f.temperatura_minima}°C / ${f.temperatura_massima}°C)`;
+      opt.textContent = `${f.nome_frigorifero} (Controllo: ${targetVal > 0 ? '+' : ''}${targetVal.toFixed(1)}°C)`;
+      opt.dataset.target = targetVal;
       opt.dataset.tmin = f.temperatura_minima;
       opt.dataset.tmax = f.temperatura_massima;
       selFridge.appendChild(opt);
@@ -1265,29 +1271,39 @@ async function loadHaccpTemperature() {
         }
       }
 
+      const typeBadge = isFreezer 
+        ? `<span class="px-2 py-0.5 rounded-full text-[11px] font-bold bg-cyan-100 text-cyan-800">🧊 Freezer (-18°C)</span>` 
+        : `<span class="px-2 py-0.5 rounded-full text-[11px] font-bold bg-sky-100 text-sky-800">❄️ Positivo (+4°C)</span>`;
+
       card.className = `p-5 rounded-2xl border-2 ${borderCol} bg-white shadow-xs flex flex-col justify-between`;
       card.innerHTML = `
         <div>
           <div class="flex items-center justify-between mb-2">
-            <span class="text-xs font-semibold text-slate-400">Limiti: ${f.temperatura_minima}°C &bull; ${f.temperatura_massima}°C</span>
+            <div class="flex items-center space-x-1.5">
+              ${typeBadge}
+            </div>
             ${statusBadge}
           </div>
-          <h4 class="text-base font-extrabold text-slate-900">${f.nome_frigorifero}</h4>
+          <h4 class="text-base font-extrabold text-slate-900">${escapeHtml(f.nome_frigorifero)}</h4>
+          <div class="mt-2 flex items-center justify-between bg-slate-50 px-3 py-1.5 rounded-xl border border-slate-100 text-xs">
+            <span class="text-slate-600 font-medium">Controllo impostato:</span>
+            <span class="font-black text-slate-900">${targetVal > 0 ? '+' : ''}${targetVal.toFixed(1)}°C</span>
+          </div>
           <div class="mt-4 flex items-baseline space-x-2">
             <span class="text-3xl font-black ${hasRec ? (isOk ? 'text-slate-900' : 'text-rose-600') : 'text-slate-300'}">
               ${hasRec ? `${Number(f.ultima_temperatura).toFixed(1)}°C` : '--'}
             </span>
             <span class="text-xs text-slate-500">${f.ultima_data ? formatDisplayDateTime(f.ultima_data) : ''}</span>
           </div>
-          <p class="text-xs text-slate-500 mt-1">${f.ultimo_operatore ? `Operatore: ${f.ultimo_operatore}` : 'In attesa di registrazione'}</p>
+          <p class="text-xs text-slate-500 mt-1">${f.ultimo_operatore ? `Operatore: ${escapeHtml(f.ultimo_operatore)}` : 'In attesa di registrazione'}</p>
         </div>
         <div class="mt-4 pt-3 border-t border-slate-100 flex items-center justify-between gap-2">
-          <button onclick="quickSelectFridgeForTemp(${f.id})" class="flex-1 py-2 px-3 text-xs font-bold rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 transition-colors">
+          <button onclick="quickSelectFridgeForTemp(${f.id})" class="flex-1 py-2 px-3 text-xs font-bold rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 transition-colors cursor-pointer">
             Registra Lettura &rarr;
           </button>
           ${userHasPermission('haccp.temp.manage') ? `
-          <button onclick="openRenameFridgeModal(${f.id}, '${escapeHtml(f.nome_frigorifero).replace(/'/g, "\\'")}')" class="py-2 px-2.5 text-xs font-bold rounded-xl border border-slate-300 text-slate-700 hover:bg-slate-50 transition-colors" title="Modifica nome">
-            Modifica nome
+          <button onclick="openRenameFridgeModal(${f.id}, '${escapeHtml(f.nome_frigorifero).replace(/'/g, "\\'")}', ${targetVal})" class="py-2 px-2.5 text-xs font-bold rounded-xl border border-slate-300 text-slate-700 hover:bg-slate-50 transition-colors cursor-pointer" title="Modifica nome e temperatura impostata">
+            ⚙️ Configura
           </button>` : ''}
         </div>
       `;
@@ -1307,27 +1323,99 @@ async function loadHaccpTemperature() {
 
     setTempEsito('CONFORME');
     loadTemperatureHistory();
+    lucide.createIcons();
   } catch (err) {
     console.error('Errore temperature HACCP:', err);
   }
 }
 
-function openRenameFridgeModal(fridgeId, currentName) {
+function openRenameFridgeModal(fridgeId, currentName, currentTarget) {
   if (!userHasPermission('haccp.temp.manage')) {
     showToast('Non hai il permesso di modificare i frigoriferi.', 'error');
     return;
   }
   document.getElementById('rename-fridge-id').value = fridgeId;
   document.getElementById('rename-fridge-name').value = currentName || '';
+
+  const targetVal = (currentTarget !== undefined && currentTarget !== null && !isNaN(currentTarget)) 
+    ? parseFloat(currentTarget) 
+    : 4.0;
+  document.getElementById('rename-fridge-target').value = targetVal.toFixed(1);
+  updateEditFridgeLimitsHint();
   openModal('modal-rename-fridge');
+}
+
+function setEditFridgeTarget(val) {
+  document.getElementById('rename-fridge-target').value = parseFloat(val).toFixed(1);
+  updateEditFridgeLimitsHint();
+}
+
+function adjustEditFridgeTarget(delta) {
+  const targetInput = document.getElementById('rename-fridge-target');
+  let val = parseFloat(targetInput.value) || 0.0;
+  val = Math.round((val + delta) * 10) / 10;
+  targetInput.value = val.toFixed(1);
+  updateEditFridgeLimitsHint();
+}
+
+function updateEditFridgeLimitsHint() {
+  const target = parseFloat(document.getElementById('rename-fridge-target').value) || 0.0;
+  const hintEl = document.getElementById('rename-fridge-limits-hint');
+  if (!hintEl) return;
+  if (target > 0) {
+    hintEl.innerHTML = `Controllo impostato: <strong>+${target.toFixed(1)} °C</strong> &bull; Conforme fino a +${target.toFixed(1)} °C (range sicurezza 0.0 °C / +${target.toFixed(1)} °C).`;
+  } else {
+    hintEl.innerHTML = `Controllo impostato: <strong>${target.toFixed(1)} °C</strong> &bull; Conforme fino a ${target.toFixed(1)} °C (non conforme se supera ${target.toFixed(1)} °C).`;
+  }
 }
 
 async function handleRenameFridgeSubmit(event) {
   event.preventDefault();
   const fridgeId = parseInt(document.getElementById('rename-fridge-id').value);
   const newName = document.getElementById('rename-fridge-name').value.trim();
+  const newTarget = parseFloat(document.getElementById('rename-fridge-target').value);
+
   if (!newName) {
-    showToast('Inserisci il nuovo nome per il frigorifero.', 'error');
+    showToast('Inserisci il nome per il frigorifero.', 'error');
+    return;
+  }
+  if (isNaN(newTarget)) {
+    showToast('Specifica la temperatura di controllo impostata.', 'error');
+    return;
+  }
+
+  const payload = {
+    nome: newName,
+    temperatura_target: newTarget,
+    temperatura_max: newTarget,
+    temperatura_min: newTarget > 0 ? 0.0 : (newTarget - 6.0)
+  };
+
+  try {
+    const res = await authFetch(`/api/haccp/temperature/fridges/${fridgeId}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    });
+    if (!res.ok) {
+      const err = await res.json();
+      throw new Error(err.detail || 'Errore nella modifica del frigorifero.');
+    }
+    const data = await res.json();
+    closeModal('modal-rename-fridge');
+    showToast(data.message || 'Frigorifero e temperatura aggiornati con successo.');
+    loadHaccpTemperature();
+    loadHaccpAlerts();
+  } catch (err) {
+    console.error(err);
+    showToast(err.message || 'Errore durante la modifica del frigorifero.', 'error');
+  }
+}
+
+async function handleDeactivateFridge() {
+  const fridgeId = parseInt(document.getElementById('rename-fridge-id').value);
+  const fridgeName = document.getElementById('rename-fridge-name').value;
+  if (!confirm(`Sei sicuro di voler disattivare il frigorifero '${fridgeName}'? Non comparirà più nell'elenco attivo dei controlli giornalieri.`)) {
     return;
   }
 
@@ -1335,20 +1423,19 @@ async function handleRenameFridgeSubmit(event) {
     const res = await authFetch(`/api/haccp/temperature/fridges/${fridgeId}`, {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ nome: newName })
+      body: JSON.stringify({ is_active: false })
     });
     if (!res.ok) {
       const err = await res.json();
-      throw new Error(err.detail || 'Errore nella modifica del nome.');
+      throw new Error(err.detail || 'Errore nella disattivazione del frigorifero.');
     }
-    const data = await res.json();
     closeModal('modal-rename-fridge');
-    showToast(data.message || 'Nome frigorifero aggiornato con successo.');
+    showToast(`Frigorifero '${fridgeName}' disattivato con successo.`);
     loadHaccpTemperature();
     loadHaccpAlerts();
   } catch (err) {
     console.error(err);
-    showToast(err.message || 'Errore durante la modifica del nome.', 'error');
+    showToast(err.message || 'Errore durante la disattivazione.', 'error');
   }
 }
 
@@ -1362,13 +1449,39 @@ function quickSelectFridgeForTemp(fridgeId) {
 function handleFridgeSelectionForTemp(selectEl) {
   if (!selectEl.value) return;
   const opt = selectEl.options[selectEl.selectedIndex];
+  const target = parseFloat(opt.dataset.target);
+  const tmax = parseFloat(opt.dataset.tmax);
+
+  // Suggerisci valore target di default impostato per questo frigo
+  const tempInput = document.getElementById('temp-valore');
+  if (!isNaN(target)) {
+    tempInput.value = target.toFixed(1);
+  } else if (!isNaN(tmax)) {
+    tempInput.value = tmax.toFixed(1);
+  } else {
+    tempInput.value = '4.0';
+  }
+  evaluateTempConformance();
+}
+
+function evaluateTempConformance() {
+  const tempInput = document.getElementById('temp-valore');
+  const sel = document.getElementById('temp-select-fridge');
+  if (!sel.value || tempInput.value === '') return;
+
+  const opt = sel.options[sel.selectedIndex];
   const tmin = parseFloat(opt.dataset.tmin);
   const tmax = parseFloat(opt.dataset.tmax);
-  // Suggerisci valore centrale tipico se vuoto
-  const tempInput = document.getElementById('temp-valore');
-  if (!tempInput.value) {
-    const defaultVal = !isNaN(tmin) && !isNaN(tmax) ? ((tmin + tmax) / 2).toFixed(1) : '3.0';
-    tempInput.value = defaultVal;
+  const current = parseFloat(tempInput.value);
+
+  if (isNaN(current)) return;
+
+  if (!isNaN(tmin) && !isNaN(tmax)) {
+    if (current < tmin || current > tmax) {
+      setTempEsito('NON_CONFORME');
+    } else {
+      setTempEsito('CONFORME');
+    }
   }
 }
 
@@ -1377,21 +1490,7 @@ function adjustTempInput(delta) {
   let current = parseFloat(input.value) || 0.0;
   current = Math.round((current + delta) * 10) / 10;
   input.value = current.toFixed(1);
-
-  // Auto-valuta limiti se possibile
-  const sel = document.getElementById('temp-select-fridge');
-  if (sel.value) {
-    const opt = sel.options[sel.selectedIndex];
-    const tmin = parseFloat(opt.dataset.tmin);
-    const tmax = parseFloat(opt.dataset.tmax);
-    if (!isNaN(tmin) && !isNaN(tmax)) {
-      if (current < tmin || current > tmax) {
-        setTempEsito('NON_CONFORME');
-      } else {
-        setTempEsito('CONFORME');
-      }
-    }
-  }
+  evaluateTempConformance();
 }
 
 function setTempEsito(esito) {
@@ -1402,13 +1501,13 @@ function setTempEsito(esito) {
   const actionInput = document.getElementById('temp-azione-correttiva');
 
   if (esito === 'CONFORME') {
-    btnC.className = 'py-4 px-6 rounded-2xl text-lg font-black border-3 border-emerald-500 bg-emerald-50 text-emerald-800 shadow-md transition-all flex items-center justify-center space-x-2';
-    btnNC.className = 'py-4 px-6 rounded-2xl text-lg font-bold border-2 border-slate-300 bg-white text-slate-600 hover:bg-slate-50 transition-all flex items-center justify-center space-x-2';
+    btnC.className = 'py-4 px-6 rounded-2xl text-lg font-black border-3 border-emerald-500 bg-emerald-50 text-emerald-800 shadow-md transition-all flex items-center justify-center space-x-2 cursor-pointer';
+    btnNC.className = 'py-4 px-6 rounded-2xl text-lg font-bold border-2 border-slate-300 bg-white text-slate-600 hover:bg-slate-50 transition-all flex items-center justify-center space-x-2 cursor-pointer';
     actionBox.classList.add('hidden');
     actionInput.required = false;
   } else {
-    btnNC.className = 'py-4 px-6 rounded-2xl text-lg font-black border-3 border-rose-500 bg-rose-50 text-rose-800 shadow-md transition-all flex items-center justify-center space-x-2';
-    btnC.className = 'py-4 px-6 rounded-2xl text-lg font-bold border-2 border-slate-300 bg-white text-slate-600 hover:bg-slate-50 transition-all flex items-center justify-center space-x-2';
+    btnNC.className = 'py-4 px-6 rounded-2xl text-lg font-black border-3 border-rose-500 bg-rose-50 text-rose-800 shadow-md transition-all flex items-center justify-center space-x-2 cursor-pointer';
+    btnC.className = 'py-4 px-6 rounded-2xl text-lg font-bold border-2 border-slate-300 bg-white text-slate-600 hover:bg-slate-50 transition-all flex items-center justify-center space-x-2 cursor-pointer';
     actionBox.classList.remove('hidden');
     actionInput.required = true;
   }
@@ -1494,11 +1593,11 @@ async function loadTemperatureHistory() {
 
       tr.innerHTML = `
         <td class="py-2.5 px-4 font-mono text-slate-600">${formatDisplayDateTime(r.data_ora)}</td>
-        <td class="py-2.5 px-4 font-bold text-slate-900">${r.frigorifero_nome}</td>
+        <td class="py-2.5 px-4 font-bold text-slate-900">${escapeHtml(r.frigorifero_nome)}</td>
         <td class="py-2.5 px-4 text-center font-mono font-bold text-sm ${isC ? 'text-slate-900' : 'text-rose-600'}">${Number(r.temperatura).toFixed(1)}°C</td>
         <td class="py-2.5 px-4 text-center">${esitoBadge}</td>
-        <td class="py-2.5 px-4 text-slate-700">${r.azione_correttiva || '-'}</td>
-        <td class="py-2.5 px-4 font-medium text-slate-600">${r.operatore}</td>
+        <td class="py-2.5 px-4 text-slate-700">${escapeHtml(r.azione_correttiva || '-')}</td>
+        <td class="py-2.5 px-4 font-medium text-slate-600">${escapeHtml(r.operatore)}</td>
       `;
       tbody.appendChild(tr);
     });
@@ -1509,18 +1608,75 @@ async function loadTemperatureHistory() {
 
 function openNewFridgeModal() {
   document.getElementById('hfridge-name').value = '';
-  document.getElementById('hfridge-tmin').value = '0.0';
-  document.getElementById('hfridge-tmax').value = '4.0';
+  selectNewFridgeType('positivo');
   openModal('modal-haccp-fridge');
+}
+
+function selectNewFridgeType(type) {
+  const btnPos = document.getElementById('btn-fridge-type-pos');
+  const btnNeg = document.getElementById('btn-fridge-type-neg');
+  const targetInput = document.getElementById('hfridge-target');
+
+  if (type === 'positivo') {
+    btnPos.className = 'p-3 rounded-xl border-2 border-emerald-500 bg-emerald-50 text-emerald-800 font-bold flex flex-col items-center justify-center text-center transition-all cursor-pointer shadow-xs';
+    btnNeg.className = 'p-3 rounded-xl border-2 border-slate-200 bg-white text-slate-700 font-bold flex flex-col items-center justify-center text-center hover:bg-slate-50 transition-all cursor-pointer';
+    targetInput.value = '4.0';
+  } else {
+    btnNeg.className = 'p-3 rounded-xl border-2 border-cyan-600 bg-cyan-50 text-cyan-900 font-bold flex flex-col items-center justify-center text-center transition-all cursor-pointer shadow-xs';
+    btnPos.className = 'p-3 rounded-xl border-2 border-slate-200 bg-white text-slate-700 font-bold flex flex-col items-center justify-center text-center hover:bg-slate-50 transition-all cursor-pointer';
+    targetInput.value = '-18.0';
+  }
+  updateNewFridgeLimitsHint();
+}
+
+function adjustNewFridgeTarget(delta) {
+  const targetInput = document.getElementById('hfridge-target');
+  let val = parseFloat(targetInput.value) || 0.0;
+  val = Math.round((val + delta) * 10) / 10;
+  targetInput.value = val.toFixed(1);
+  updateNewFridgeLimitsHint();
+}
+
+function updateNewFridgeLimitsHint() {
+  const target = parseFloat(document.getElementById('hfridge-target').value) || 0.0;
+  const hintEl = document.getElementById('hfridge-limits-hint');
+  const tminInput = document.getElementById('hfridge-tmin');
+  const tmaxInput = document.getElementById('hfridge-tmax');
+  if (!hintEl) return;
+
+  if (target > 0) {
+    tminInput.value = '0.0';
+    tmaxInput.value = target.toFixed(1);
+    hintEl.innerHTML = `Soglia di controllo conforme: max <strong>+${target.toFixed(1)} °C</strong> (intervallo di sicurezza HACCP: 0.0 °C / +${target.toFixed(1)} °C).`;
+  } else {
+    tminInput.value = (target - 6.0).toFixed(1);
+    tmaxInput.value = target.toFixed(1);
+    hintEl.innerHTML = `Soglia di controllo conforme: max <strong>${target.toFixed(1)} °C</strong> (non conforme se sale sopra ${target.toFixed(1)} °C; intervallo sicurezza: ${(target - 6.0).toFixed(1)} °C / ${target.toFixed(1)} °C).`;
+  }
 }
 
 async function handleSaveFridgeSubmit(event) {
   event.preventDefault();
+  const name = document.getElementById('hfridge-name').value.trim();
+  const target = parseFloat(document.getElementById('hfridge-target').value);
+  const tmin = parseFloat(document.getElementById('hfridge-tmin').value);
+  const tmax = parseFloat(document.getElementById('hfridge-tmax').value);
+
+  if (!name) {
+    showToast('Inserisci il nome del frigorifero.', 'error');
+    return;
+  }
+  if (isNaN(target)) {
+    showToast('Specifica la temperatura di controllo predefinita.', 'error');
+    return;
+  }
+
   const payload = {
     sede_id: activeVenueId,
-    nome_frigorifero: document.getElementById('hfridge-name').value.trim(),
-    temperatura_minima: parseFloat(document.getElementById('hfridge-tmin').value) || 0.0,
-    temperatura_massima: parseFloat(document.getElementById('hfridge-tmax').value) || 4.0
+    nome_frigorifero: name,
+    temperatura_target: target,
+    temperatura_minima: !isNaN(tmin) ? tmin : (target > 0 ? 0.0 : target - 6.0),
+    temperatura_massima: !isNaN(tmax) ? tmax : target
   };
 
   try {
@@ -1529,12 +1685,17 @@ async function handleSaveFridgeSubmit(event) {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload)
     });
+    if (!res.ok) {
+      const err = await res.json();
+      throw new Error(err.detail || 'Errore nel salvataggio.');
+    }
     const data = await res.json();
     closeModal('modal-haccp-fridge');
-    showToast(data.message);
+    showToast(data.message || 'Frigorifero aggiunto con successo.');
     loadHaccpTemperature();
   } catch (err) {
     console.error(err);
+    showToast(err.message || 'Errore durante l\'aggiunta del frigorifero.', 'error');
   }
 }
 

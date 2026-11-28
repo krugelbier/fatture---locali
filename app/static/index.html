@@ -1163,8 +1163,9 @@
               <p class="text-xs text-slate-500">Registrazione giornaliera conforme HACCP con verifica limiti</p>
             </div>
             <div class="flex items-center space-x-2">
-              <button id="btn-add-fridge" onclick="openNewFridgeModal()" class="px-3.5 py-2 rounded-xl text-xs font-bold text-slate-700 bg-slate-100 hover:bg-slate-200 border border-slate-300 transition-colors hidden">
-                + Gestisci Frigoriferi
+              <button id="btn-add-fridge" onclick="openNewFridgeModal()" class="px-3.5 py-2 rounded-xl text-xs font-bold text-slate-700 bg-slate-100 hover:bg-slate-200 border border-slate-300 transition-colors hidden flex items-center space-x-1.5 cursor-pointer">
+                <i data-lucide="plus-circle" class="w-4 h-4 text-emerald-600"></i>
+                <span>+ Aggiungi Frigorifero / Freezer</span>
               </button>
             </div>
           </div>
@@ -1194,9 +1195,9 @@
                 <div>
                   <label class="block text-xs font-bold uppercase text-slate-600 mb-1">Temperatura Rilevata (°C) *</label>
                   <div class="flex items-center space-x-2">
-                    <button type="button" onclick="adjustTempInput(-0.5)" class="w-10 h-10 rounded-xl bg-slate-100 hover:bg-slate-200 font-bold text-lg text-slate-700 flex items-center justify-center border border-slate-300">-</button>
-                    <input type="number" step="0.1" id="temp-valore" required placeholder="es. 3.2" class="w-full text-center text-lg font-bold py-2 rounded-xl border border-slate-300">
-                    <button type="button" onclick="adjustTempInput(+0.5)" class="w-10 h-10 rounded-xl bg-slate-100 hover:bg-slate-200 font-bold text-lg text-slate-700 flex items-center justify-center border border-slate-300">+</button>
+                    <button type="button" onclick="adjustTempInput(-0.5)" class="w-10 h-10 rounded-xl bg-slate-100 hover:bg-slate-200 font-bold text-lg text-slate-700 flex items-center justify-center border border-slate-300 cursor-pointer">-</button>
+                    <input type="number" step="0.1" id="temp-valore" required placeholder="es. 4.0" oninput="evaluateTempConformance()" class="w-full text-center text-lg font-bold py-2 rounded-xl border border-slate-300">
+                    <button type="button" onclick="adjustTempInput(+0.5)" class="w-10 h-10 rounded-xl bg-slate-100 hover:bg-slate-200 font-bold text-lg text-slate-700 flex items-center justify-center border border-slate-300 cursor-pointer">+</button>
                   </div>
                 </div>
               </div>
@@ -2005,33 +2006,66 @@
     </div>
   </div>
 
-  <!-- MODAL: AGGIUNGI FRIGORIFERO -->
+  <!-- MODAL: AGGIUNGI FRIGORIFERO / CELLA -->
   <div id="modal-haccp-fridge" class="fixed inset-0 z-50 overflow-y-auto bg-slate-900/50 backdrop-blur-sm flex items-center justify-center hidden p-4">
-    <div class="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-md overflow-hidden">
+    <div class="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-md overflow-hidden animate-scale-in">
       <div class="p-4 border-b border-slate-200 flex items-center justify-between bg-slate-50">
-        <h3 class="font-bold text-base text-slate-900">Aggiungi Frigorifero o Cella</h3>
-        <button onclick="closeModal('modal-haccp-fridge')" class="p-1 rounded-lg text-slate-400 hover:text-slate-600">
+        <div class="flex items-center space-x-2">
+          <div class="w-8 h-8 rounded-lg bg-emerald-100 text-emerald-700 flex items-center justify-center">
+            <i data-lucide="plus-circle" class="w-5 h-5"></i>
+          </div>
+          <div>
+            <h3 class="font-bold text-base text-slate-900">Aggiungi Nuovo Frigorifero o Freezer</h3>
+            <p class="text-[11px] text-slate-500">Configura nome e temperatura di controllo HACCP</p>
+          </div>
+        </div>
+        <button onclick="closeModal('modal-haccp-fridge')" class="p-1 rounded-lg text-slate-400 hover:text-slate-600 cursor-pointer">
           <i data-lucide="x" class="w-5 h-5"></i>
         </button>
       </div>
-      <form onsubmit="handleSaveFridgeSubmit(event)" class="p-5 space-y-3 text-xs">
+
+      <form onsubmit="handleSaveFridgeSubmit(event)" class="p-5 space-y-4 text-xs">
         <div>
-          <label class="block font-semibold text-slate-700 mb-1">Nome Frigorifero / Cella *</label>
-          <input type="text" id="hfridge-name" required placeholder="es. Frigo Pizzeria / Bancone" class="w-full text-sm px-3 py-2 rounded-lg border border-slate-300">
+          <label class="block font-bold text-slate-800 mb-1">Nome Frigorifero / Cella *</label>
+          <input type="text" id="hfridge-name" required placeholder="es. Frigo Verdure Cucina, Cella Carni, Pozzetto..." class="w-full text-sm px-3.5 py-2.5 rounded-xl border border-slate-300 focus:ring-2 focus:ring-emerald-500">
         </div>
-        <div class="grid grid-cols-2 gap-2">
-          <div>
-            <label class="block font-semibold text-slate-700 mb-1">Temp. Minima (°C)</label>
-            <input type="number" step="0.5" id="hfridge-tmin" value="0.0" class="w-full text-sm px-3 py-2 rounded-lg border border-slate-300">
-          </div>
-          <div>
-            <label class="block font-semibold text-slate-700 mb-1">Temp. Massima (°C)</label>
-            <input type="number" step="0.5" id="hfridge-tmax" value="4.0" class="w-full text-sm px-3 py-2 rounded-lg border border-slate-300">
+
+        <div>
+          <label class="block font-bold text-slate-800 mb-1.5">Tipologia Attrezzatura *</label>
+          <div class="grid grid-cols-2 gap-2">
+            <button type="button" id="btn-fridge-type-pos" onclick="selectNewFridgeType('positivo')" class="p-3 rounded-xl border-2 border-emerald-500 bg-emerald-50 text-emerald-800 font-bold flex flex-col items-center justify-center text-center transition-all cursor-pointer shadow-xs">
+              <span class="text-sm">❄️ Positivo (+4.0°C)</span>
+              <span class="text-[10px] font-normal text-emerald-700 mt-0.5">Alimenti freschi (max +4°C)</span>
+            </button>
+            <button type="button" id="btn-fridge-type-neg" onclick="selectNewFridgeType('freezer')" class="p-3 rounded-xl border-2 border-slate-200 bg-white text-slate-700 font-bold flex flex-col items-center justify-center text-center hover:bg-slate-50 transition-all cursor-pointer">
+              <span class="text-sm">🧊 Freezer (-18.0°C)</span>
+              <span class="text-[10px] font-normal text-slate-500 mt-0.5">Surgelati (max -18°C)</span>
+            </button>
           </div>
         </div>
+
+        <div>
+          <label class="block font-bold text-slate-800 mb-1">Temperatura di Controllo di Default (°C) *</label>
+          <div class="flex items-center space-x-2">
+            <button type="button" onclick="adjustNewFridgeTarget(-0.5)" class="w-10 h-10 rounded-xl bg-slate-100 hover:bg-slate-200 font-bold text-lg text-slate-700 flex items-center justify-center border border-slate-300 cursor-pointer">-</button>
+            <input type="number" step="0.5" id="hfridge-target" required value="4.0" oninput="updateNewFridgeLimitsHint()" class="w-full text-center text-lg font-bold py-2 rounded-xl border border-slate-300">
+            <button type="button" onclick="adjustNewFridgeTarget(+0.5)" class="w-10 h-10 rounded-xl bg-slate-100 hover:bg-slate-200 font-bold text-lg text-slate-700 flex items-center justify-center border border-slate-300 cursor-pointer">+</button>
+          </div>
+          <p id="hfridge-limits-hint" class="text-[11px] text-slate-600 mt-1.5 bg-slate-50 p-2.5 rounded-lg border border-slate-200 leading-relaxed">
+            Soglia di controllo conforme: max <strong>+4.0 °C</strong> (intervallo di sicurezza HACCP: 0.0 °C / +4.0 °C).
+          </p>
+        </div>
+
+        <!-- Campi min/max calcolati automaticamente -->
+        <input type="hidden" id="hfridge-tmin" value="0.0">
+        <input type="hidden" id="hfridge-tmax" value="4.0">
+
         <div class="pt-3 flex justify-end space-x-2 border-t border-slate-200">
-          <button type="button" onclick="closeModal('modal-haccp-fridge')" class="px-3.5 py-2 text-xs font-semibold rounded-lg text-slate-600 hover:bg-slate-100">Annulla</button>
-          <button type="submit" class="px-5 py-2 text-xs font-bold rounded-lg bg-emerald-600 text-white hover:bg-emerald-700">Aggiungi</button>
+          <button type="button" onclick="closeModal('modal-haccp-fridge')" class="px-4 py-2.5 text-xs font-semibold rounded-xl text-slate-600 hover:bg-slate-100 cursor-pointer">Annulla</button>
+          <button type="submit" class="px-6 py-2.5 text-xs font-bold rounded-xl bg-emerald-600 text-white hover:bg-emerald-700 shadow-sm flex items-center space-x-1.5 cursor-pointer">
+            <i data-lucide="check" class="w-4 h-4"></i>
+            <span>Salva Frigorifero</span>
+          </button>
         </div>
       </form>
     </div>
@@ -2225,32 +2259,68 @@
     </div>
   </div>
 
-  <!-- MODAL: RINOMINA FRIGORIFERO / CELLA (MANTIENE ID ATTREZZATURA) -->
+  <!-- MODAL: MODIFICA FRIGORIFERO / CELLA E TEMPERATURA DI CONTROLLO -->
   <div id="modal-rename-fridge" class="fixed inset-0 z-50 overflow-y-auto bg-slate-900/50 backdrop-blur-sm flex items-center justify-center hidden p-4">
-    <div class="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-md overflow-hidden">
+    <div class="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-md overflow-hidden animate-scale-in">
       <div class="p-4 border-b border-slate-200 flex items-center justify-between bg-slate-50">
         <div class="flex items-center space-x-2">
-          <i data-lucide="edit-3" class="w-5 h-5 text-emerald-600"></i>
-          <h3 class="font-bold text-base text-slate-900">Modifica Nome Frigorifero / Cella</h3>
+          <div class="w-8 h-8 rounded-lg bg-blue-100 text-blue-700 flex items-center justify-center">
+            <i data-lucide="settings" class="w-5 h-5"></i>
+          </div>
+          <div>
+            <h3 class="font-bold text-base text-slate-900">Modifica Frigorifero & Temperatura</h3>
+            <p class="text-[11px] text-slate-500">Aggiorna nome e temperatura di controllo impostata</p>
+          </div>
         </div>
-        <button onclick="closeModal('modal-rename-fridge')" class="p-1 rounded-lg text-slate-400 hover:text-slate-600">
+        <button onclick="closeModal('modal-rename-fridge')" class="p-1 rounded-lg text-slate-400 hover:text-slate-600 cursor-pointer">
           <i data-lucide="x" class="w-5 h-5"></i>
         </button>
       </div>
+
       <form onsubmit="handleRenameFridgeSubmit(event)" class="p-5 space-y-4 text-xs">
         <input type="hidden" id="rename-fridge-id">
         <div>
-          <label class="block font-semibold text-slate-700 mb-1">Nuovo Nome Frigorifero / Cella *</label>
-          <input type="text" id="rename-fridge-name" required placeholder="es. Cella Carni &amp; Salumi" class="w-full text-base px-3.5 py-2.5 rounded-xl border border-slate-300 focus:ring-2 focus:ring-emerald-500">
-          <p class="text-[11px] text-slate-500 mt-1.5 leading-relaxed">
-            L'identificativo interno del frigorifero rimane identico: tutti i controlli temperatura storici restano collegati a questa attrezzatura.
-          </p>
+          <label class="block font-bold text-slate-800 mb-1">Nome Frigorifero / Cella *</label>
+          <input type="text" id="rename-fridge-name" required placeholder="es. Cella Carni &amp; Salumi" class="w-full text-base px-3.5 py-2.5 rounded-xl border border-slate-300 focus:ring-2 focus:ring-blue-500">
         </div>
-        <div class="pt-3 flex justify-end space-x-2 border-t border-slate-200">
-          <button type="button" onclick="closeModal('modal-rename-fridge')" class="px-4 py-2 text-xs font-semibold rounded-lg text-slate-600 hover:bg-slate-100">Annulla</button>
-          <button type="submit" class="px-5 py-2 text-xs font-bold rounded-lg bg-emerald-600 text-white hover:bg-emerald-700 shadow-sm">
-            Salva Nuovo Nome
+
+        <div>
+          <label class="block font-bold text-slate-800 mb-1.5">Temperatura di Controllo Impostata (°C) *</label>
+          
+          <!-- Pulsanti rapidi preset 4°C e -18°C -->
+          <div class="grid grid-cols-2 gap-2 mb-2">
+            <button type="button" onclick="setEditFridgeTarget(4.0)" class="py-2.5 px-3 rounded-xl border border-slate-200 bg-slate-50 hover:bg-emerald-50 hover:border-emerald-300 text-slate-700 font-bold text-xs flex items-center justify-center space-x-1.5 transition-all cursor-pointer">
+              <span>❄️ Positivo (+4.0°C)</span>
+            </button>
+            <button type="button" onclick="setEditFridgeTarget(-18.0)" class="py-2.5 px-3 rounded-xl border border-slate-200 bg-slate-50 hover:bg-cyan-50 hover:border-cyan-300 text-slate-700 font-bold text-xs flex items-center justify-center space-x-1.5 transition-all cursor-pointer">
+              <span>🧊 Freezer (-18.0°C)</span>
+            </button>
+          </div>
+
+          <div class="flex items-center space-x-2">
+            <button type="button" onclick="adjustEditFridgeTarget(-0.5)" class="w-10 h-10 rounded-xl bg-slate-100 hover:bg-slate-200 font-bold text-lg text-slate-700 flex items-center justify-center border border-slate-300 cursor-pointer">-</button>
+            <input type="number" step="0.5" id="rename-fridge-target" required placeholder="es. 4.0" oninput="updateEditFridgeLimitsHint()" class="w-full text-center text-lg font-bold py-2 rounded-xl border border-slate-300">
+            <button type="button" onclick="adjustEditFridgeTarget(+0.5)" class="w-10 h-10 rounded-xl bg-slate-100 hover:bg-slate-200 font-bold text-lg text-slate-700 flex items-center justify-center border border-slate-300 cursor-pointer">+</button>
+          </div>
+          <p id="rename-fridge-limits-hint" class="text-[11px] text-slate-600 mt-1.5 bg-slate-50 p-2.5 rounded-lg border border-slate-200 leading-relaxed"></p>
+        </div>
+
+        <p class="text-[11px] text-slate-500 bg-blue-50/70 p-2.5 rounded-xl border border-blue-100 leading-relaxed">
+          ℹ️ <strong>Nota:</strong> L'identificativo interno del frigorifero rimane identico: tutti i controlli temperatura storici restano collegati. I nuovi controlli verificheranno la conformità in base alla temperatura impostata.
+        </p>
+
+        <div class="pt-3 flex items-center justify-between border-t border-slate-200">
+          <button type="button" onclick="handleDeactivateFridge()" class="px-3.5 py-2 text-xs font-semibold rounded-xl text-rose-600 hover:bg-rose-50 border border-rose-200 flex items-center space-x-1.5 cursor-pointer">
+            <i data-lucide="trash-2" class="w-4 h-4"></i>
+            <span>Disattiva Frigo</span>
           </button>
+          <div class="flex items-center space-x-2">
+            <button type="button" onclick="closeModal('modal-rename-fridge')" class="px-4 py-2 text-xs font-semibold rounded-xl text-slate-600 hover:bg-slate-100 cursor-pointer">Annulla</button>
+            <button type="submit" class="px-5 py-2 text-xs font-bold rounded-xl bg-blue-600 text-white hover:bg-blue-700 shadow-sm flex items-center space-x-1.5 cursor-pointer">
+              <i data-lucide="check" class="w-4 h-4"></i>
+              <span>Salva Modifiche</span>
+            </button>
+          </div>
         </div>
       </form>
     </div>
@@ -2429,6 +2499,6 @@
   </div>
 
   <!-- Scripts (con parametro versione per forzare il refresh della cache browser) -->
-  <script src="/static/js/app.js?v=20261125_hub_navigation_v8"></script>
+  <script src="/static/js/app.js?v=20261128_fridge_temp_targets_v9"></script>
 </body>
 </html>

@@ -339,12 +339,13 @@ def get_lot_for_reprint(lot_id: int, user: dict = Depends(get_current_user)):
     return {"lot": lot, "labels": labels, "count": len(labels)}
 
 # ========================================================
-# 2. HACCP - TEMPERATURE FRIGORIFERI (MODIFICA NOME MANTENENDO ID)
+# 2. HACCP - TEMPERATURE FRIGORIFERI (MODIFICA NOME & TEMPERATURA MANTENENDO ID)
 # ========================================================
 class FridgeCreate(BaseModel):
     sede_id: int
     nome: Optional[str] = None
     nome_frigorifero: Optional[str] = None
+    temperatura_target: Optional[float] = None
     temperatura_min: Optional[float] = None
     temperatura_minima: Optional[float] = None
     temperatura_max: Optional[float] = None
@@ -353,8 +354,11 @@ class FridgeCreate(BaseModel):
 class FridgeUpdate(BaseModel):
     nome: Optional[str] = None
     nome_frigorifero: Optional[str] = None
+    temperatura_target: Optional[float] = None
     temperatura_min: Optional[float] = None
+    temperatura_minima: Optional[float] = None
     temperatura_max: Optional[float] = None
+    temperatura_massima: Optional[float] = None
     is_active: Optional[bool] = None
 
 class TempRecordCreate(BaseModel):
@@ -388,8 +392,23 @@ def list_fridges(
     for r in cursor.fetchall():
         f = dict(r)
         f["nome_frigorifero"] = f["nome"]
-        f["temperatura_minima"] = f.get("temperatura_min", 0.0)
-        f["temperatura_massima"] = f.get("temperatura_max", 4.0)
+        
+        t_target = f.get("temperatura_target")
+        t_min = f.get("temperatura_min")
+        t_max = f.get("temperatura_max")
+        
+        if t_target is None:
+            t_target = t_max if t_max is not None else 4.0
+        if t_min is None:
+            t_min = 0.0 if t_target > 0 else (t_target - 6.0)
+        if t_max is None:
+            t_max = t_target
+            
+        f["temperatura_target"] = t_target
+        f["temperatura_minima"] = t_min
+        f["temperatura_massima"] = t_max
+        f["temperatura_min"] = t_min
+        f["temperatura_max"] = t_max
 
         # Ultimo controllo registrato
         cursor.execute("""
@@ -422,19 +441,32 @@ def list_fridges(
 def add_fridge(req: FridgeCreate, user: dict = Depends(get_current_user)):
     verify_sede_permission(user, req.sede_id, "haccp.temp.manage")
     f_name = (req.nome_frigorifero or req.nome or "Frigo").strip()
-    t_min = req.temperatura_minima if req.temperatura_minima is not None else (req.temperatura_min if req.temperatura_min is not None else 0.0)
-    t_max = req.temperatura_massima if req.temperatura_massima is not None else (req.temperatura_max if req.temperatura_max is not None else 4.0)
+    
+    t_target = req.temperatura_target
+    t_min = req.temperatura_minima if req.temperatura_minima is not None else req.temperatura_min
+    t_max = req.temperatura_massima if req.temperatura_massima is not None else req.temperatura_max
+
+    if t_target is None:
+        if t_max is not None:
+            t_target = t_max
+        else:
+            t_target = 4.0
+
+    if t_max is None:
+        t_max = t_target
+    if t_min is None:
+        t_min = 0.0 if t_target > 0 else (t_target - 6.0)
 
     conn = get_db()
     cursor = conn.cursor()
     cursor.execute("""
-        INSERT INTO haccp_frigoriferi (sede_id, nome, temperatura_min, temperatura_max)
-        VALUES (?, ?, ?, ?)
-    """, (req.sede_id, f_name, t_min, t_max))
+        INSERT INTO haccp_frigoriferi (sede_id, nome, temperatura_target, temperatura_min, temperatura_max)
+        VALUES (?, ?, ?, ?, ?)
+    """, (req.sede_id, f_name, t_target, t_min, t_max))
     f_id = cursor.lastrowid
     conn.commit()
     conn.close()
-    return {"success": True, "id": f_id, "message": "Frigorifero aggiunto all'elenco."}
+    return {"success": True, "id": f_id, "message": f"Frigorifero '{f_name}' aggiunto con temperatura di controllo a {t_target}°C."}
 
 @router.put("/temperature/fridges/{fridge_id}")
 def update_fridge(fridge_id: int, req: FridgeUpdate, user: dict = Depends(get_current_user)):
@@ -449,19 +481,39 @@ def update_fridge(fridge_id: int, req: FridgeUpdate, user: dict = Depends(get_cu
     verify_sede_permission(user, current["sede_id"], "haccp.temp.manage")
 
     new_name = (req.nome_frigorifero or req.nome or current["nome"]).strip()
-    new_tmin = req.temperatura_min if req.temperatura_min is not None else current["temperatura_min"]
-    new_tmax = req.temperatura_max if req.temperatura_max is not None else current["temperatura_max"]
+    new_target = req.temperatura_target if req.temperatura_target is not None else current.get("temperatura_target")
+    new_tmin = req.temperatura_minima if req.temperatura_minima is not None else (req.temperatura_min if req.temperatura_min is not None else current["temperatura_min"])
+    new_tmax = req.temperatura_massima if req.temperatura_massima is not None else (req.temperatura_max if req.temperatura_max is not None else current["temperatura_max"])
+
+    if req.temperatura_target is not None:
+        new_target = req.temperatura_target
+        if req.temperatura_max is None and req.temperatura_massima is None:
+            new_tmax = new_target
+        if req.temperatura_min is None and req.temperatura_minima is None:
+            new_tmin = 0.0 if new_target > 0 else (new_target - 6.0)
+    elif new_target is None:
+        new_target = new_tmax
+
     new_active = (1 if req.is_active else 0) if req.is_active is not None else current["is_active"]
 
     # Mantiene lo stesso identico ID, così tutti i controlli storici restano associati all'attrezzatura
     cursor.execute("""
         UPDATE haccp_frigoriferi
-        SET nome = ?, temperatura_min = ?, temperatura_max = ?, is_active = ?
+        SET nome = ?, temperatura_target = ?, temperatura_min = ?, temperatura_max = ?, is_active = ?
         WHERE id = ?
-    """, (new_name, new_tmin, new_tmax, new_active, fridge_id))
+    """, (new_name, new_target, new_tmin, new_tmax, new_active, fridge_id))
     conn.commit()
     conn.close()
-    return {"success": True, "id": fridge_id, "fridge_id": fridge_id, "nome": new_name, "message": f"Nome frigorifero aggiornato a '{new_name}' (ID {fridge_id} invariato)."}
+    return {
+        "success": True,
+        "id": fridge_id,
+        "fridge_id": fridge_id,
+        "nome": new_name,
+        "temperatura_target": new_target,
+        "temperatura_min": new_tmin,
+        "temperatura_max": new_tmax,
+        "message": f"Frigorifero '{new_name}' aggiornato (Controllo impostato a {new_target}°C)."
+    }
 
 @router.post("/temperature/record")
 def record_temperature(req: TempRecordCreate, user: dict = Depends(get_current_user)):
@@ -1449,19 +1501,23 @@ def admin_reset_alerts(
 
         # 2. Controllo Frigoriferi (tutti i frigoriferi attivi per questa sede)
         cursor.execute("""
-            SELECT id, nome, temperatura_min, temperatura_max
+            SELECT id, nome, temperatura_target, temperatura_min, temperatura_max
             FROM haccp_frigoriferi
             WHERE sede_id = ? AND is_active = 1
         """, (s_id,))
         frigos = cursor.fetchall()
         for fr in frigos:
-            t_min = fr["temperatura_min"] if fr["temperatura_min"] is not None else 0.0
-            t_max = fr["temperatura_max"] if fr["temperatura_max"] is not None else 4.0
-            t_val = round((t_min + t_max) / 2.0, 1)
+            fr_dict = dict(fr)
+            t_target = fr_dict.get("temperatura_target")
+            if t_target is not None:
+                t_val = round(float(t_target), 1)
+            else:
+                t_max = fr_dict.get("temperatura_max")
+                t_val = round(float(t_max), 1) if t_max is not None else 4.0
             cursor.execute("""
                 INSERT INTO haccp_temperature (sede_id, frigorifero_id, data_controllo, ora_controllo, temperatura, operatore, esito, azione_correttiva)
                 VALUES (?, ?, ?, ?, ?, ?, 'CONFORME', NULL)
-            """, (s_id, fr["id"], today_str, now_time_str, t_val, operatore_str))
+            """, (s_id, fr_dict["id"], today_str, now_time_str, t_val, operatore_str))
 
         # 3. Cambio Olio Friggitrici (tutte le friggitrici attive per questa sede)
         cursor.execute("""

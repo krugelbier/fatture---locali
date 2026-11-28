@@ -273,6 +273,7 @@ def init_db():
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         sede_id INTEGER NOT NULL,
         nome TEXT NOT NULL,
+        temperatura_target REAL DEFAULT 4.0,
         temperatura_min REAL DEFAULT 0.0,
         temperatura_max REAL DEFAULT 4.0,
         is_active INTEGER DEFAULT 1,
@@ -425,6 +426,53 @@ def init_db():
     if "lotto_id" not in cols_etichette:
         cursor.execute("ALTER TABLE haccp_etichette ADD COLUMN lotto_id INTEGER")
 
+    # Migrazione dinamica colonne e allineamento temperature haccp_frigoriferi
+    cursor.execute("PRAGMA table_info(haccp_frigoriferi)")
+    cols_frigoriferi = [r["name"] for r in cursor.fetchall()]
+    if "temperatura_target" not in cols_frigoriferi:
+        cursor.execute("ALTER TABLE haccp_frigoriferi ADD COLUMN temperatura_target REAL DEFAULT 4.0")
+
+    # Tabella tracciamento migrazioni di sistema
+    cursor.execute("""
+    CREATE TABLE IF NOT EXISTS schema_migrations (
+        version TEXT PRIMARY KEY,
+        applied_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    );
+    """)
+
+    # Allineamento una-tantum: tutti i frighi positivi a 4.0°C (range 0.0 - 4.0) e i freezer a -18.0°C (range -24.0 - -18.0)
+    cursor.execute("SELECT version FROM schema_migrations WHERE version = '20261128_fridge_target_4_and_minus18'")
+    if not cursor.fetchone():
+        # Aggiorna tutti i freezer / surgelati
+        cursor.execute("""
+            UPDATE haccp_frigoriferi
+            SET temperatura_target = -18.0,
+                temperatura_min = -24.0,
+                temperatura_max = -18.0
+            WHERE LOWER(nome) LIKE '%freezer%' 
+               OR LOWER(nome) LIKE '%surgelat%' 
+               OR LOWER(nome) LIKE '%congelat%' 
+               OR LOWER(nome) LIKE '%pozzetto%'
+               OR temperatura_max <= 0
+               OR temperatura_min < -5
+        """)
+        # Aggiorna tutti i frigoriferi positivi
+        cursor.execute("""
+            UPDATE haccp_frigoriferi
+            SET temperatura_target = 4.0,
+                temperatura_min = 0.0,
+                temperatura_max = 4.0
+            WHERE NOT (
+                LOWER(nome) LIKE '%freezer%' 
+                OR LOWER(nome) LIKE '%surgelat%' 
+                OR LOWER(nome) LIKE '%congelat%' 
+                OR LOWER(nome) LIKE '%pozzetto%'
+                OR temperatura_max <= 0
+                OR temperatura_min < -5
+            )
+        """)
+        cursor.execute("INSERT OR REPLACE INTO schema_migrations (version) VALUES ('20261128_fridge_target_4_and_minus18')")
+
     conn.commit()
 
     # Inizializzazioni e seed
@@ -567,17 +615,17 @@ def seed_default_haccp(cursor):
         cursor.execute("SELECT COUNT(*) as cnt FROM haccp_frigoriferi WHERE sede_id = ?", (sede_id,))
         if cursor.fetchone()["cnt"] == 0:
             frigos = [
-                ("Frigo 1 - Carni e Cucina", 0.0, 4.0, 1),
-                ("Frigo 2 - Latticini e Formaggi", 0.0, 4.0, 2),
-                ("Frigo 3 - Verdure e Gastronomia", 2.0, 6.0, 3),
-                ("Frigo 4 - Bar e Bevande", 2.0, 8.0, 4),
-                ("Cella Surgelati / Freezer", -24.0, -18.0, 5)
+                ("Frigo 1 - Carni e Cucina", 4.0, 0.0, 4.0, 1),
+                ("Frigo 2 - Latticini e Formaggi", 4.0, 0.0, 4.0, 2),
+                ("Frigo 3 - Verdure e Gastronomia", 4.0, 0.0, 4.0, 3),
+                ("Frigo 4 - Bar e Bevande", 4.0, 0.0, 4.0, 4),
+                ("Cella Surgelati / Freezer", -18.0, -24.0, -18.0, 5)
             ]
-            for nome, tmin, tmax, ordn in frigos:
+            for nome, ttarget, tmin, tmax, ordn in frigos:
                 cursor.execute("""
-                INSERT INTO haccp_frigoriferi (sede_id, nome, temperatura_min, temperatura_max, ordine)
-                VALUES (?, ?, ?, ?, ?)
-                """, (sede_id, nome, tmin, tmax, ordn))
+                INSERT INTO haccp_frigoriferi (sede_id, nome, temperatura_target, temperatura_min, temperatura_max, ordine)
+                VALUES (?, ?, ?, ?, ?, ?)
+                """, (sede_id, nome, ttarget, tmin, tmax, ordn))
 
     # Inizializza Friggitrice 1 e Friggitrice 2 per ciascun locale se assenti
     for sede_id in [1, 2]:
