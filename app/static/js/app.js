@@ -85,6 +85,7 @@ function formatForDatetimeLocal(d) {
   const minutes = pad(d.getMinutes());
   return `${year}-${month}-${day}T${hours}:${minutes}`;
 }
+const formatDateTimeLocal = formatForDatetimeLocal;
 
 function formatDisplayDateTime(dtStr) {
   if (!dtStr) return '--';
@@ -3073,7 +3074,7 @@ async function loadHaccpFurniture() {
   }
   const dtInput = document.getElementById('furniture-datetime');
   if (dtInput) {
-    dtInput.value = formatDateTimeLocal(new Date());
+    dtInput.value = formatForDatetimeLocal(new Date());
   }
 
   try {
@@ -3204,7 +3205,7 @@ function quickSelectFurnitureForClean(furnitureId) {
     selectEl.value = furnitureId;
   }
   const dtInput = document.getElementById('furniture-datetime');
-  if (dtInput) dtInput.value = formatDateTimeLocal(new Date());
+  if (dtInput) dtInput.value = formatForDatetimeLocal(new Date());
 
   const card = document.getElementById('card-record-furniture');
   if (card) {
