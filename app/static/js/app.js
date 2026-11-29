@@ -2208,6 +2208,12 @@ async function loadHaccpCleaning(tipo) {
           : `<span class="px-2.5 py-0.5 rounded-full text-xs font-bold bg-emerald-100 text-emerald-800">CONFORME HACCP</span>`;
 
         cardEl.className = `p-5 rounded-2xl border-2 ${borderCol} flex flex-col sm:flex-row sm:items-center justify-between gap-4`;
+        const lastRec = statusData.last_record || {};
+        const uData = statusData.ultima_data || lastRec.data_esecuzione || '--';
+        const uOra = statusData.ultima_ora || lastRec.ora_esecuzione || '';
+        const uOp = statusData.ultimo_operatore || lastRec.operatore || '--';
+        const displayLastExec = uData !== '--' ? formatDisplayDateTime(`${uData} ${uOra || '00:00'}`) : '--';
+
         cardEl.innerHTML = `
           <div>
             <div class="flex items-center space-x-2">
@@ -2216,8 +2222,8 @@ async function loadHaccpCleaning(tipo) {
             </div>
             <h4 class="text-lg font-black text-slate-900 mt-1">${cfg.label}</h4>
             <div class="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-700">
-              <div>Ultima esecuzione: <strong class="font-mono text-slate-900">${formatDisplayDateTime(`${statusData.ultima_data} ${statusData.ultima_ora || '00:00'}`)}</strong></div>
-              <div>Addetto: <strong class="text-slate-900">${escapeHtml(statusData.ultimo_operatore || '--')}</strong></div>
+              <div>Ultima esecuzione: <strong class="font-mono text-slate-900">${displayLastExec}</strong></div>
+              <div>Addetto: <strong class="text-slate-900">${escapeHtml(uOp)}</strong></div>
               <div>Prossima scadenza: <strong class="font-mono text-emerald-900 font-black">${statusData.prossima_scadenza || '--'}</strong></div>
             </div>
           </div>
