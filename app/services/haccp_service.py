@@ -51,11 +51,12 @@ class HaccpService:
         - muri: 1 mese di calendario
         - vetri: 1 mese di calendario
         - magazzino: 7 giorni
+        - dispensa: 7 giorni (settimanale)
         """
         if tipo_pulizia in ("muri", "vetri"):
             return HaccpService.add_calendar_month(exec_date)
         else:
-            # magazzino
+            # magazzino, dispensa: frequenza settimanale (7 giorni)
             return exec_date + timedelta(days=7)
 
     @staticmethod

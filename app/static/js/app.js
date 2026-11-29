@@ -509,7 +509,7 @@ function openHaccpFunction(tab) {
 }
 
 function backToHaccpHub() {
-  const allHaccpTabs = ['labels', 'temp', 'oil', 'hood', 'cleaning_walls', 'cleaning_windows', 'cleaning_warehouse', 'pests', 'furniture'];
+  const allHaccpTabs = ['labels', 'temp', 'oil', 'hood', 'cleaning_walls', 'cleaning_windows', 'cleaning_warehouse', 'cleaning_pantry', 'pests', 'furniture'];
   allHaccpTabs.forEach(t => {
     const view = document.getElementById(`haccp-subview-${t}`);
     if (view) view.classList.add('hidden');
@@ -533,6 +533,7 @@ function updateHaccpHubCardPermissions() {
     'haccp-card-cleaning_walls': ['haccp.cleaning.walls.view', 'haccp.cleaning.walls.record'],
     'haccp-card-cleaning_windows': ['haccp.cleaning.windows.view', 'haccp.cleaning.windows.record'],
     'haccp-card-cleaning_warehouse': ['haccp.cleaning.warehouse.view', 'haccp.cleaning.warehouse.record'],
+    'haccp-card-cleaning_pantry': ['haccp.cleaning.pantry.view', 'haccp.cleaning.pantry.record'],
     'haccp-card-pests': ['haccp.pests.view', 'haccp.pests.record'],
     'haccp-card-furniture': ['haccp.furniture.view', 'haccp.furniture.record', 'haccp.furniture.manage'],
   };
@@ -628,7 +629,7 @@ function switchHaccpTab(tab) {
   const hub = document.getElementById('haccp-hub-view');
   if (hub) hub.classList.add('hidden');
 
-  const allHaccpTabs = ['labels', 'temp', 'oil', 'hood', 'cleaning_walls', 'cleaning_windows', 'cleaning_warehouse', 'pests', 'furniture'];
+  const allHaccpTabs = ['labels', 'temp', 'oil', 'hood', 'cleaning_walls', 'cleaning_windows', 'cleaning_warehouse', 'cleaning_pantry', 'pests', 'furniture'];
   allHaccpTabs.forEach(t => {
     const view = document.getElementById(`haccp-subview-${t}`);
     const btn = document.getElementById(`tab-btn-haccp-${t}`);
@@ -652,6 +653,7 @@ function switchHaccpTab(tab) {
   else if (tab === 'cleaning_walls') loadHaccpCleaning('muri');
   else if (tab === 'cleaning_windows') loadHaccpCleaning('vetri');
   else if (tab === 'cleaning_warehouse') loadHaccpCleaning('magazzino');
+  else if (tab === 'cleaning_pantry') loadHaccpCleaning('dispensa');
   else if (tab === 'pests') loadHaccpPests();
   else if (tab === 'furniture') loadHaccpFurniture();
 
@@ -2138,6 +2140,16 @@ const CLEANING_CONFIG = {
     cardId: 'status-card-cleaning-magazzino',
     tableId: 'cleaning-magazzino-table-body',
     countId: 'cleaning-magazzino-count'
+  },
+  dispensa: {
+    label: 'Pulizia dispensa',
+    tab: 'cleaning_pantry',
+    perm: 'haccp.cleaning.pantry',
+    frequencyText: 'Settimanale (frequenza standard: 7 giorni)',
+    btnId: 'btn-record-cleaning-dispensa',
+    cardId: 'status-card-cleaning-dispensa',
+    tableId: 'cleaning-dispensa-table-body',
+    countId: 'cleaning-dispensa-count'
   }
 };
 
@@ -2897,6 +2909,8 @@ function handleAlertBannerClick(tabTarget, targetId) {
     setTimeout(() => { openRecordCleaningModal('vetri'); }, 150);
   } else if (tabTarget === 'cleaning_warehouse') {
     setTimeout(() => { openRecordCleaningModal('magazzino'); }, 150);
+  } else if (tabTarget === 'cleaning_pantry') {
+    setTimeout(() => { openRecordCleaningModal('dispensa'); }, 150);
   } else if (tabTarget === 'pests') {
     setTimeout(() => { startNewPestInspection(); }, 150);
   } else if (tabTarget === 'furniture') {
@@ -2914,6 +2928,7 @@ function renderTabSpecificAlerts() {
     { tab: 'cleaning_walls', elId: 'tab-alert-cleaning_walls' },
     { tab: 'cleaning_windows', elId: 'tab-alert-cleaning_windows' },
     { tab: 'cleaning_warehouse', elId: 'tab-alert-cleaning_warehouse' },
+    { tab: 'cleaning_pantry', elId: 'tab-alert-cleaning_pantry' },
     { tab: 'pests', elId: 'tab-alert-pests' },
     { tab: 'furniture', elId: 'tab-alert-furniture' }
   ];
@@ -3027,6 +3042,8 @@ async function executeAdminResetHaccp() {
       await loadHaccpCleaning('vetri');
     } else if (currentHaccpTab === 'cleaning_warehouse' && typeof loadHaccpCleaning === 'function') {
       await loadHaccpCleaning('magazzino');
+    } else if (currentHaccpTab === 'cleaning_pantry' && typeof loadHaccpCleaning === 'function') {
+      await loadHaccpCleaning('dispensa');
     } else if (currentHaccpTab === 'pests' && typeof loadHaccpPests === 'function') {
       await loadHaccpPests();
     } else if (currentHaccpTab === 'furniture' && typeof loadHaccpFurniture === 'function') {

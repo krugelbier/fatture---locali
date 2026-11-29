@@ -37,6 +37,9 @@ ALL_PERMISSIONS = [
     # HACCP - Pulizia magazzino
     ("haccp.cleaning.warehouse.view", "HACCP – Pulizia magazzino", "Consultare lo storico"),
     ("haccp.cleaning.warehouse.record", "HACCP – Pulizia magazzino", "Registrare la pulizia"),
+    # HACCP - Pulizia dispensa
+    ("haccp.cleaning.pantry.view", "HACCP – Pulizia dispensa", "Consultare lo storico"),
+    ("haccp.cleaning.pantry.record", "HACCP – Pulizia dispensa", "Registrare la pulizia"),
     # HACCP - Monitoraggio infestanti
     ("haccp.pests.view", "HACCP – Monitoraggio infestanti", "Consultare lo storico"),
     ("haccp.pests.record", "HACCP – Monitoraggio infestanti", "Registrare la verifica"),
@@ -644,6 +647,7 @@ def seed_default_users(cursor):
         "haccp.cleaning.walls.view", "haccp.cleaning.walls.record",
         "haccp.cleaning.windows.view", "haccp.cleaning.windows.record",
         "haccp.cleaning.warehouse.view", "haccp.cleaning.warehouse.record",
+        "haccp.cleaning.pantry.view", "haccp.cleaning.pantry.record",
         "haccp.pests.view", "haccp.pests.record",
         "haccp.furniture.view", "haccp.furniture.record", "haccp.furniture.manage"
     ]
@@ -744,3 +748,16 @@ def seed_default_haccp(cursor):
                     INSERT INTO haccp_pulizia_mobili (sede_id, mobile_id, data_pulizia, ora_pulizia, operatore, note)
                     VALUES (?, ?, ?, ?, 'Amministratore di Sistema', 'Attivazione iniziale e sanificazione mobile')
                 """, (sede_id, m_id, now_d, now_t))
+
+    # Inizializza pulizia dispensa di default per ciascun locale se assente
+    for sede_id in [1, 2]:
+        cursor.execute("SELECT COUNT(*) as cnt FROM haccp_pulizie WHERE sede_id = ? AND tipo_pulizia = 'dispensa'", (sede_id,))
+        if cursor.fetchone()["cnt"] == 0:
+            now_dt = datetime.now()
+            now_d = now_dt.strftime("%Y-%m-%d")
+            now_t = now_dt.strftime("%H:%M")
+            next_d = (now_dt + timedelta(days=7)).strftime("%Y-%m-%d")
+            cursor.execute("""
+                INSERT INTO haccp_pulizie (sede_id, tipo_pulizia, data_esecuzione, ora_esecuzione, operatore, note, prossima_scadenza)
+                VALUES (?, 'dispensa', ?, ?, 'Amministratore di Sistema', 'Attivazione iniziale e pulizia dispensa', ?)
+            """, (sede_id, now_d, now_t, next_d))

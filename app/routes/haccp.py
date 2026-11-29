@@ -848,11 +848,20 @@ def get_hood_history(sede_id: int = Query(...), user: dict = Depends(get_current
     return {"records": rows, "history": rows, "count": len(rows)}
 
 # ========================================================
-# 5. HACCP - REGISTRI PULIZIE (MURI, VETRI, MAGAZZINO)
+# 5. HACCP - REGISTRI PULIZIE (MURI, VETRI, MAGAZZINO, DISPENSA)
 # ========================================================
+def _get_cleaning_perm_key(tipo: str) -> str:
+    mapping = {
+        "muri": "walls",
+        "vetri": "windows",
+        "magazzino": "warehouse",
+        "dispensa": "pantry"
+    }
+    return mapping.get(tipo, tipo)
+
 class CleaningRecordCreate(BaseModel):
     sede_id: int
-    tipo_pulizia: str # 'muri' | 'vetri' | 'magazzino'
+    tipo_pulizia: str # 'muri' | 'vetri' | 'magazzino' | 'dispensa'
     data_esecuzione: Optional[str] = None # YYYY-MM-DD
     ora_esecuzione: Optional[str] = None # HH:MM
     operatore: str
@@ -864,8 +873,9 @@ def get_cleaning_status(
     tipo_pulizia: str = Query(...),
     user: dict = Depends(get_current_user)
 ):
-    perm_code = f"haccp.cleaning.{tipo_pulizia}.view"
-    perm_code_alt = f"haccp.cleaning.{tipo_pulizia}.record"
+    perm_key = _get_cleaning_perm_key(tipo_pulizia)
+    perm_code = f"haccp.cleaning.{perm_key}.view"
+    perm_code_alt = f"haccp.cleaning.{perm_key}.record"
     if not (user_has_permission(user, sede_id, perm_code) or user_has_permission(user, sede_id, perm_code_alt)):
         raise HTTPException(status_code=403, detail=f"Permesso non accordato per visualizzare la pulizia {tipo_pulizia}.")
 
@@ -909,10 +919,11 @@ def get_cleaning_status(
 @router.post("/cleaning/record")
 def record_cleaning(req: CleaningRecordCreate, user: dict = Depends(get_current_user)):
     tipo = req.tipo_pulizia.lower().strip()
-    if tipo not in ("muri", "vetri", "magazzino"):
-        raise HTTPException(status_code=400, detail="Tipologia pulizia non valida. Valori ammessi: muri, vetri, magazzino.")
+    if tipo not in ("muri", "vetri", "magazzino", "dispensa"):
+        raise HTTPException(status_code=400, detail="Tipologia pulizia non valida. Valori ammessi: muri, vetri, magazzino, dispensa.")
 
-    perm_code = f"haccp.cleaning.{tipo}.record"
+    perm_key = _get_cleaning_perm_key(tipo)
+    perm_code = f"haccp.cleaning.{perm_key}.record"
     verify_sede_permission(user, req.sede_id, perm_code)
 
     now = datetime.now()
@@ -938,7 +949,7 @@ def record_cleaning(req: CleaningRecordCreate, user: dict = Depends(get_current_
     conn.commit()
     conn.close()
 
-    nomi_it = {"muri": "muri", "vetri": "vetri", "magazzino": "magazzino"}
+    nomi_it = {"muri": "muri", "vetri": "vetri", "magazzino": "magazzino", "dispensa": "dispensa"}
     return {
         "success": True,
         "id": c_id,
@@ -954,7 +965,8 @@ def get_cleaning_history(
     date_to: Optional[str] = None,
     user: dict = Depends(get_current_user)
 ):
-    perm_code = f"haccp.cleaning.{tipo_pulizia}.view"
+    perm_key = _get_cleaning_perm_key(tipo_pulizia)
+    perm_code = f"haccp.cleaning.{perm_key}.view"
     verify_sede_permission(user, sede_id, perm_code)
 
     conn = get_db()
@@ -1565,11 +1577,12 @@ def get_haccp_alerts(
                         "messaggio": f"Friggitrice '{fg['nome']}': cambio olio scaduto da {txt_scad} (Ultimo: {last_dt.strftime('%d/%m/%Y')})"
                     })
 
-    # 4. Pulizie Generali (Muri: 1 mese, Vetri: 1 mese, Magazzino: 7 giorni)
+    # 4. Pulizie Generali (Muri: 1 mese, Vetri: 1 mese, Magazzino: 7 giorni, Dispensa: 7 giorni)
     cleanings_cfg = [
         ("muri", "Pulizia muri", "cleaning_walls", "haccp.cleaning.walls"),
         ("vetri", "Pulizia vetri", "cleaning_windows", "haccp.cleaning.windows"),
         ("magazzino", "Pulizia magazzino", "cleaning_warehouse", "haccp.cleaning.warehouse"),
+        ("dispensa", "Pulizia dispensa", "cleaning_pantry", "haccp.cleaning.pantry"),
     ]
     for tipo_p, label_p, tab_target, perm_base in cleanings_cfg:
         if user_has_permission(user, sede_id, f"{perm_base}.view") or user_has_permission(user, sede_id, f"{perm_base}.record"):
@@ -1811,8 +1824,8 @@ def admin_reset_alerts(
                 VALUES (?, ?, ?, ?, ?, 'Reset rapido controlli eseguito da Amministratore')
             """, (s_id, fg["id"], today_str, now_time_str, operatore_str))
 
-        # 4. Pulizie Generali (muri, vetri, magazzino)
-        for tipo_p in ["muri", "vetri", "magazzino"]:
+        # 4. Pulizie Generali (muri, vetri, magazzino, dispensa)
+        for tipo_p in ["muri", "vetri", "magazzino", "dispensa"]:
             if tipo_p in ("muri", "vetri"):
                 next_scad = HaccpService.add_calendar_month(now).date().isoformat()
             else:

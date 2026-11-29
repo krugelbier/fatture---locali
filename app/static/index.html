@@ -908,6 +908,23 @@
                 <i data-lucide="arrow-right" class="w-4 h-4 transform group-hover:translate-x-1 transition-transform"></i>
               </div>
             </div>
+
+            <!-- Card 10: Pulizia Dispensa -->
+            <div id="haccp-card-cleaning_pantry" onclick="openHaccpFunction('cleaning_pantry')" class="bg-white p-5 rounded-2xl border-2 border-slate-200 hover:border-amber-500 hover:shadow-xl transition-all cursor-pointer group flex flex-col justify-between active:scale-[0.98]">
+              <div>
+                <div class="w-12 h-12 rounded-xl bg-amber-50 text-amber-600 group-hover:bg-amber-600 group-hover:text-white flex items-center justify-center transition-all mb-3 text-2xl shadow-xs">
+                  🥫
+                </div>
+                <h3 class="text-base font-bold text-slate-900 group-hover:text-amber-700 transition-colors">Pulizia Dispensa</h3>
+                <p class="text-xs text-slate-500 mt-1 leading-relaxed">
+                  Sanificazione settimanale (7 giorni) di scaffalature, contenitori e igiene della dispensa alimenti.
+                </p>
+              </div>
+              <div class="mt-4 pt-3 border-t border-slate-100 flex items-center justify-between text-xs font-bold text-amber-600">
+                <span>Apri registro dispensa</span>
+                <i data-lucide="arrow-right" class="w-4 h-4 transform group-hover:translate-x-1 transition-transform"></i>
+              </div>
+            </div>
           </div>
         </div>
 
@@ -1590,6 +1607,76 @@
                   </tr>
                 </thead>
                 <tbody id="cleaning-magazzino-table-body" class="divide-y divide-slate-100"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+
+        <!-- 2.7.2 TAB PULIZIA DISPENSA -->
+        <div id="haccp-subview-cleaning_pantry" class="space-y-6 hidden">
+          <div class="flex items-center justify-between bg-white p-3.5 rounded-2xl border border-slate-200 shadow-xs">
+            <button onclick="backToHaccpHub()" class="px-4 py-2 rounded-xl text-xs font-bold text-slate-800 bg-slate-100 hover:bg-slate-200 active:bg-slate-300 border border-slate-300 flex items-center space-x-2 transition-all cursor-pointer shadow-xs active:scale-95">
+              <i data-lucide="arrow-left" class="w-4 h-4 text-slate-600"></i>
+              <span>← Torna al Menù HACCP</span>
+            </button>
+            <div class="flex items-center space-x-2">
+              <span class="text-xs font-bold text-slate-400 uppercase tracking-wider">HACCP</span>
+              <span class="text-slate-300">•</span>
+              <span class="text-sm font-extrabold text-amber-700">🥫 Pulizia Dispensa</span>
+            </div>
+          </div>
+          <!-- Avviso tab-specifico dispensa -->
+          <div id="tab-alert-cleaning_pantry" class="hidden"></div>
+
+          <div class="bg-white p-6 rounded-2xl border border-slate-200 shadow-xs space-y-4">
+            <div class="flex items-center justify-between pb-3 border-b border-slate-100">
+              <div class="flex items-center space-x-3">
+                <span class="text-2xl">🥫</span>
+                <div>
+                  <h3 class="text-lg font-bold text-slate-900">Registro Pulizia Dispensa</h3>
+                  <p class="text-xs text-slate-500">Igienizzazione scaffali, ripiani e verifica conservazione alimenti secchi e scorte (frequenza: settimanale - 7 giorni)</p>
+                </div>
+              </div>
+              <button id="btn-record-cleaning-dispensa" onclick="openRecordCleaningModal('dispensa')" class="px-4 py-2.5 rounded-xl text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 shadow-sm flex items-center space-x-1.5 hidden cursor-pointer">
+                <i data-lucide="plus-circle" class="w-4 h-4"></i>
+                <span>+ Registra Pulizia Dispensa</span>
+              </button>
+            </div>
+
+            <!-- Stato Corrente Pulizia Dispensa -->
+            <div id="status-card-cleaning-dispensa" class="p-5 rounded-2xl border-2 transition-all">
+              <!-- Riempito dinamicamente -->
+            </div>
+          </div>
+
+          <!-- Storico Pulizia Dispensa -->
+          <div class="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
+            <div class="p-4 border-b border-slate-100 flex flex-wrap items-center justify-between gap-3 bg-slate-50">
+              <div class="flex items-center space-x-3">
+                <h4 class="font-bold text-sm text-slate-800">Storico Interventi Pulizia Dispensa</h4>
+                <span id="cleaning-dispensa-count" class="text-xs text-slate-500 font-bold bg-white px-2.5 py-0.5 rounded-lg border border-slate-200">0 registrazioni</span>
+              </div>
+              <div class="flex items-center space-x-2 text-xs">
+                <span class="text-slate-500 font-medium">Periodo:</span>
+                <input type="date" id="cleaning-dispensa-date-from" onchange="loadHaccpCleaning('dispensa')" class="px-2.5 py-1 text-xs rounded-lg border border-slate-300 bg-white">
+                <span class="text-slate-400">&rarr;</span>
+                <input type="date" id="cleaning-dispensa-date-to" onchange="loadHaccpCleaning('dispensa')" class="px-2.5 py-1 text-xs rounded-lg border border-slate-300 bg-white">
+                <button type="button" onclick="resetCleaningDateFilter('dispensa')" class="p-1 text-slate-400 hover:text-slate-600 rounded cursor-pointer" title="Azzera filtro">
+                  <i data-lucide="rotate-ccw" class="w-3.5 h-3.5"></i>
+                </button>
+              </div>
+            </div>
+            <div class="overflow-x-auto">
+              <table class="w-full text-left text-xs border-collapse">
+                <thead>
+                  <tr class="bg-slate-100/70 text-slate-600 font-semibold uppercase tracking-wider">
+                    <th class="py-2.5 px-4">Data &amp; Ora</th>
+                    <th class="py-2.5 px-4">Operatore</th>
+                    <th class="py-2.5 px-4 font-bold text-slate-900">Prossima Scadenza (7 giorni)</th>
+                    <th class="py-2.5 px-4">Note Operative</th>
+                  </tr>
+                </thead>
+                <tbody id="cleaning-dispensa-table-body" class="divide-y divide-slate-100"></tbody>
               </table>
             </div>
           </div>
@@ -2712,6 +2799,6 @@
   </div>
 
   <!-- Scripts (con parametro versione per forzare il refresh della cache browser) -->
-  <script src="/static/js/app.js?v=20261128_furniture_cleaning_v11"></script>
+  <script src="/static/js/app.js?v=20261129_pantry_cleaning_v12"></script>
 </body>
 </html>
