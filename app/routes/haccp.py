@@ -43,6 +43,7 @@ class LabelCreateRequest(BaseModel):
     altezza_mm: Optional[int] = None
     formato_larghezza_mm: Optional[int] = None
     formato_altezza_mm: Optional[int] = None
+    avviso_scadenza: Optional[bool] = True # Se true, attiva banner lampeggiante il giorno della scadenza
     idempotency_key: Optional[str] = None # Anti doppio-tocco / retry di rete
 
 @router.get("/labels/products")
@@ -120,18 +121,21 @@ def create_and_save_label(req: LabelCreateRequest, user: dict = Depends(get_curr
 
     # 2. Generazione progressivo interno univoco per sede (es. LAV-000001, PER-000001)
     lotto_interno = HaccpService.generate_next_lotto_interno(conn, req.sede_id)
+    avviso_val = 1 if req.avviso_scadenza else 0
 
     # 3. Inserimento testata lotto condiviso
     cursor.execute("""
         INSERT INTO haccp_lotti (
             sede_id, lotto_interno, lotto_originale, prodotto, prodotto_id,
             preparato_da, data_preparazione, data_scadenza, durata_ore,
-            numero_pezzi, larghezza_mm, altezza_mm, idempotency_key
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            numero_pezzi, larghezza_mm, altezza_mm, idempotency_key,
+            avviso_scadenza, stato_scadenza
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'ATTIVO')
     """, (
         req.sede_id, lotto_interno, lotto_orig, prod_name, req.prodotto_id,
         req.preparato_da.strip(), req.data_preparazione, req.data_scadenza,
-        req.durata_ore, req.numero_pezzi, w_mm, h_mm, req.idempotency_key
+        req.durata_ore, req.numero_pezzi, w_mm, h_mm, req.idempotency_key,
+        avviso_val
     ))
     lot_id = cursor.lastrowid
 
@@ -142,12 +146,14 @@ def create_and_save_label(req: LabelCreateRequest, user: dict = Depends(get_curr
             INSERT INTO haccp_etichette (
                 sede_id, prodotto, preparato_da, data_preparazione,
                 data_scadenza, durata_ore, larghezza_mm, altezza_mm,
-                lotto_originale, lotto_interno, numero_pezzi, numero_pezzo, lotto_id
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                lotto_originale, lotto_interno, numero_pezzi, numero_pezzo, lotto_id,
+                avviso_scadenza, stato_scadenza
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'ATTIVO')
         """, (
             req.sede_id, prod_name, req.preparato_da.strip(),
             req.data_preparazione, req.data_scadenza, req.durata_ore,
-            w_mm, h_mm, lotto_orig, lotto_interno, req.numero_pezzi, pezzo_num, lot_id
+            w_mm, h_mm, lotto_orig, lotto_interno, req.numero_pezzi, pezzo_num, lot_id,
+            avviso_val
         ))
         lbl_id = cursor.lastrowid
         labels.append({
@@ -168,6 +174,8 @@ def create_and_save_label(req: LabelCreateRequest, user: dict = Depends(get_curr
             "lotto_interno": lotto_interno,
             "numero_pezzo": pezzo_num,
             "numero_pezzi": req.numero_pezzi,
+            "avviso_scadenza": bool(avviso_val),
+            "stato_scadenza": "ATTIVO",
             "pezzo_label": f"Pezzo {pezzo_num} di {req.numero_pezzi}"
         })
 
@@ -205,7 +213,10 @@ def get_labels_history(
     query = """
         SELECT l.id as lotto_id, l.sede_id, l.lotto_interno, l.lotto_originale,
                l.prodotto, l.preparato_da, l.data_preparazione, l.data_scadenza,
-               l.durata_ore, l.numero_pezzi, l.larghezza_mm, l.altezza_mm, l.created_at
+               l.durata_ore, l.numero_pezzi, l.larghezza_mm, l.altezza_mm,
+               COALESCE(l.avviso_scadenza, 0) as avviso_scadenza,
+               COALESCE(l.stato_scadenza, 'ATTIVO') as stato_scadenza,
+               l.created_at
         FROM haccp_lotti l
         WHERE l.sede_id = ?
     """
@@ -243,7 +254,9 @@ def get_labels_history(
         lot["formato_altezza_mm"] = lot["altezza_mm"]
         cursor.execute("""
             SELECT id, numero_pezzo, numero_pezzi, lotto_interno, lotto_originale,
-                   prodotto, preparato_da, data_preparazione, data_scadenza
+                   prodotto, preparato_da, data_preparazione, data_scadenza,
+                   COALESCE(avviso_scadenza, 0) as avviso_scadenza,
+                   COALESCE(stato_scadenza, 'ATTIVO') as stato_scadenza
             FROM haccp_etichette
             WHERE lotto_id = ?
             ORDER BY numero_pezzo ASC
@@ -260,7 +273,10 @@ def get_labels_history(
         SELECT id, sede_id, prodotto, preparato_da, data_preparazione, data_scadenza,
                durata_ore, larghezza_mm, altezza_mm, COALESCE(lotto_originale, 'LEGACY') as lotto_originale,
                COALESCE(lotto_interno, 'PREC-000000') as lotto_interno,
-               COALESCE(numero_pezzi, 1) as numero_pezzi, COALESCE(numero_pezzo, 1) as numero_pezzo, created_at
+               COALESCE(numero_pezzi, 1) as numero_pezzi, COALESCE(numero_pezzo, 1) as numero_pezzo,
+               COALESCE(avviso_scadenza, 0) as avviso_scadenza,
+               COALESCE(stato_scadenza, 'ATTIVO') as stato_scadenza,
+               created_at
         FROM haccp_etichette
         WHERE sede_id = ? AND (lotto_id IS NULL OR lotto_id = 0)
         ORDER BY id DESC LIMIT 50
@@ -283,6 +299,8 @@ def get_labels_history(
             "preparato_da": d["preparato_da"],
             "data_preparazione": d["data_preparazione"],
             "data_scadenza": d["data_scadenza"],
+            "avviso_scadenza": d.get("avviso_scadenza", 0),
+            "stato_scadenza": d.get("stato_scadenza", "ATTIVO"),
             "pezzo_label": "Pezzo 1 di 1"
         }]
         legacy_rows.append(d)
@@ -337,6 +355,95 @@ def get_lot_for_reprint(lot_id: int, user: dict = Depends(get_current_user)):
     conn.close()
     lot["prodotto_nome"] = lot["prodotto"]
     return {"lot": lot, "labels": labels, "count": len(labels)}
+
+@router.get("/labels/expiring")
+def get_expiring_labels(sede_id: int = Query(...), user: dict = Depends(get_current_user)):
+    """
+    Restituisce i lotti con avviso scadenza attivo in scadenza oggi o già scaduti.
+    """
+    verify_sede_permission(user, sede_id, "haccp.labels.view")
+    conn = get_db()
+    cursor = conn.cursor()
+    cursor.execute("""
+        SELECT id as lotto_id, sede_id, lotto_interno, lotto_originale, prodotto,
+               preparato_da, data_preparazione, data_scadenza, durata_ore,
+               numero_pezzi, larghezza_mm, altezza_mm, avviso_scadenza, stato_scadenza, created_at
+        FROM haccp_lotti
+        WHERE sede_id = ? AND avviso_scadenza = 1 AND stato_scadenza = 'ATTIVO'
+        ORDER BY data_scadenza ASC, id ASC
+    """, (sede_id,))
+    rows = [dict(r) for r in cursor.fetchall()]
+    conn.close()
+
+    now = datetime.now()
+    today = now.date()
+    expiring = []
+
+    for r in rows:
+        scad_str = (r.get("data_scadenza") or "").replace("T", " ")
+        try:
+            if len(scad_str) >= 16:
+                dt_scad = datetime.strptime(scad_str[:16], "%Y-%m-%d %H:%M")
+            else:
+                dt_scad = datetime.strptime(scad_str[:10], "%Y-%m-%d")
+        except Exception:
+            continue
+
+        scad_date = dt_scad.date()
+        is_today = (scad_date == today)
+        is_past = (now > dt_scad)
+
+        if is_today or is_past:
+            if is_past and not is_today:
+                delta = now - dt_scad
+                txt_scad = HaccpService.format_time_elapsed(delta)
+                stato_txt = f"SCADUTO DA {txt_scad.upper()} ({dt_scad.strftime('%d/%m/%Y %H:%M')})"
+                urgenza = "danger"
+            elif is_past and is_today:
+                delta = now - dt_scad
+                txt_scad = HaccpService.format_time_elapsed(delta)
+                stato_txt = f"SCADUTO OGGI da {txt_scad} (ore {dt_scad.strftime('%H:%M')})"
+                urgenza = "danger"
+            else:
+                delta = dt_scad - now
+                txt_mancano = HaccpService.format_time_elapsed(delta)
+                stato_txt = f"SCADE OGGI alle {dt_scad.strftime('%H:%M')} (tra {txt_mancano})"
+                urgenza = "warning"
+
+            r["is_today"] = is_today
+            r["is_past"] = is_past
+            r["stato_txt"] = stato_txt
+            r["urgenza"] = urgenza
+            r["scadenza_formatted"] = dt_scad.strftime("%d/%m/%Y %H:%M")
+            expiring.append(r)
+
+    return {"expiring": expiring, "count": len(expiring), "sede_id": sede_id}
+
+@router.post("/labels/lots/{lot_id}/consume")
+def mark_lot_consumed(lot_id: int, user: dict = Depends(get_current_user)):
+    """
+    Segna un lotto (e le relative etichette) come 'CONSUMATO', spegnendo l'avviso e il banner.
+    """
+    conn = get_db()
+    cursor = conn.cursor()
+    cursor.execute("SELECT id, sede_id, lotto_interno, prodotto FROM haccp_lotti WHERE id = ?", (lot_id,))
+    lot = cursor.fetchone()
+    if not lot:
+        conn.close()
+        raise HTTPException(status_code=404, detail="Lotto non trovato.")
+    
+    verify_sede_permission(user, lot["sede_id"], "haccp.labels.create")
+    cursor.execute("UPDATE haccp_lotti SET stato_scadenza = 'CONSUMATO' WHERE id = ?", (lot_id,))
+    cursor.execute("UPDATE haccp_etichette SET stato_scadenza = 'CONSUMATO' WHERE lotto_id = ?", (lot_id,))
+    conn.commit()
+    conn.close()
+    return {
+        "success": True,
+        "lot_id": lot_id,
+        "lotto_interno": lot["lotto_interno"],
+        "message": f"Lotto {lot['lotto_interno']} ({lot['prodotto']}) contrassegnato come consumato/smaltito."
+    }
+
 
 # ========================================================
 # 2. HACCP - TEMPERATURE FRIGORIFERI (MODIFICA NOME & TEMPERATURA MANTENENDO ID)
@@ -1737,6 +1844,47 @@ def get_haccp_alerts(
                         "messaggio": f"Mobile '{mb['codice']} - {mb['nome']}': pulizia scaduta da {txt_scad} (Ultima: {last_dt.strftime('%d/%m/%Y')})"
                     })
 
+    # 7. Prodotti con Avviso Scadenza Attivo (scadenza oggi o scaduti)
+    if user_has_permission(user, sede_id, "haccp.labels.view") or user_has_permission(user, sede_id, "haccp.labels.create"):
+        cursor.execute("""
+            SELECT id, lotto_interno, prodotto, preparato_da, data_scadenza, numero_pezzi
+            FROM haccp_lotti
+            WHERE sede_id = ? AND avviso_scadenza = 1 AND stato_scadenza = 'ATTIVO'
+            ORDER BY data_scadenza ASC
+        """, (sede_id,))
+        for lot_row in cursor.fetchall():
+            scad_str = (lot_row["data_scadenza"] or "").replace("T", " ")
+            try:
+                if len(scad_str) >= 16:
+                    dt_scad = datetime.strptime(scad_str[:16], "%Y-%m-%d %H:%M")
+                else:
+                    dt_scad = datetime.strptime(scad_str[:10], "%Y-%m-%d")
+            except Exception:
+                continue
+
+            scad_date = dt_scad.date()
+            if scad_date == today or now > dt_scad:
+                if now > dt_scad:
+                    delta = now - dt_scad
+                    txt_scad = HaccpService.format_time_elapsed(delta)
+                    msg = f"Lotto '{lot_row['lotto_interno']}' ({lot_row['prodotto']}): SCADUTO da {txt_scad}!"
+                else:
+                    msg = f"Lotto '{lot_row['lotto_interno']}' ({lot_row['prodotto']}): SCADE OGGI alle {dt_scad.strftime('%H:%M')}!"
+
+                alerts.append({
+                    "id": f"alert-label-lot-{lot_row['id']}",
+                    "tipo": "labels",
+                    "tab": "labels",
+                    "titolo": "Prodotto in scadenza",
+                    "target_id": lot_row["id"],
+                    "nome_attrezzatura": f"{lot_row['lotto_interno']} - {lot_row['prodotto']}",
+                    "is_first_time": False,
+                    "ultima_registrazione": None,
+                    "scadenza": dt_scad.strftime("%Y-%m-%d %H:%M"),
+                    "overdue_text": "Scade oggi / Scaduto",
+                    "messaggio": msg
+                })
+
     conn.close()
     return {"alerts": alerts, "count": len(alerts), "sede_id": sede_id}
 
@@ -1867,6 +2015,18 @@ def admin_reset_alerts(
                 INSERT INTO haccp_pulizia_mobili (sede_id, mobile_id, data_pulizia, ora_pulizia, operatore, note)
                 VALUES (?, ?, ?, ?, ?, 'Reset rapido controlli eseguito da Amministratore')
             """, (s_id, mb["id"], today_str, now_time_str, operatore_str))
+
+        # 7. Reset avvisi scadenza etichette (segna lotti scaduti o in scadenza come CONSUMATO)
+        cursor.execute("""
+            UPDATE haccp_lotti
+            SET stato_scadenza = 'CONSUMATO'
+            WHERE sede_id = ? AND avviso_scadenza = 1 AND stato_scadenza = 'ATTIVO'
+        """, (s_id,))
+        cursor.execute("""
+            UPDATE haccp_etichette
+            SET stato_scadenza = 'CONSUMATO'
+            WHERE sede_id = ? AND avviso_scadenza = 1 AND stato_scadenza = 'ATTIVO'
+        """, (s_id,))
 
     conn.commit()
     conn.close()

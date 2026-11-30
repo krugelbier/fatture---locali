@@ -68,6 +68,32 @@
       }
     }
 
+    /* Stile per banner lampeggiante avviso scadenze etichette HACCP */
+    @keyframes bannerBlinkAlert {
+      0%, 100% {
+        background-color: #881337; /* rose-900 */
+        border-color: #f43f5e;     /* rose-500 */
+        box-shadow: 0 0 22px 4px rgba(244, 63, 94, 0.6);
+        transform: scale(1);
+      }
+      50% {
+        background-color: #be123c; /* rose-700 */
+        border-color: #fda4af;     /* rose-300 */
+        box-shadow: 0 0 38px 10px rgba(251, 113, 133, 0.9);
+        transform: scale(1.008);
+      }
+    }
+    .banner-blinking-haccp {
+      animation: bannerBlinkAlert 1.2s ease-in-out infinite;
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .banner-blinking-haccp {
+        animation: none !important;
+        background-color: #9f1239 !important;
+        border-color: #f43f5e !important;
+      }
+    }
+
     /* Stile per la stampa termica etichette HACCP */
     @media print {
       body * {
@@ -941,6 +967,10 @@
               <span class="text-sm font-extrabold text-emerald-800">🏷️ Etichette Alimenti &amp; Lotti</span>
             </div>
           </div>
+
+          <!-- Banner Lampeggiante Avviso Scadenze Oggi (Animato) -->
+          <div id="labels-expiring-alert-banner" class="hidden"></div>
+          <div id="tab-alert-labels" class="hidden"></div>
           <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
             
             <!-- Modulo Compilazione Etichetta (Tablet Friendly) -->
@@ -1042,6 +1072,25 @@
                       <span>mm</span>
                     </div>
                   </div>
+                </div>
+
+                <!-- Opzione Avviso Scadenza con Banner Lampeggiante -->
+                <div class="p-3.5 bg-amber-50 rounded-xl border border-amber-200 flex items-center justify-between gap-3">
+                  <div class="flex items-center space-x-3">
+                    <span class="text-2xl">🔔</span>
+                    <div>
+                      <label for="label-avviso-scadenza" class="text-xs font-bold text-amber-950 uppercase tracking-wide cursor-pointer block">
+                        Avviso di Scadenza con Banner Lampeggiante
+                      </label>
+                      <span class="text-[11px] text-amber-800 block">
+                        Mostra un avviso visivo animato lampeggiante in cima alla schermata il giorno della scadenza del lotto
+                      </span>
+                    </div>
+                  </div>
+                  <label class="relative inline-flex items-center cursor-pointer flex-shrink-0">
+                    <input type="checkbox" id="label-avviso-scadenza" checked class="sr-only peer">
+                    <div class="w-11 h-6 bg-slate-300 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-amber-600"></div>
+                  </label>
                 </div>
 
                 <!-- Pulsanti Azione Tablet-Friendly -->
@@ -2799,6 +2848,6 @@
   </div>
 
   <!-- Scripts (con parametro versione per forzare il refresh della cache browser) -->
-  <script src="/static/js/app.js?v=20261129_pantry_cleaning_v13"></script>
+  <script src="/static/js/app.js?v=20261130_label_expiry_alert_v14"></script>
 </body>
 </html>

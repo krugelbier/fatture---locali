@@ -269,6 +269,8 @@ def init_db():
         durata_ore INTEGER NOT NULL DEFAULT 48,
         larghezza_mm INTEGER DEFAULT 60,
         altezza_mm INTEGER DEFAULT 40,
+        avviso_scadenza INTEGER DEFAULT 0,
+        stato_scadenza TEXT DEFAULT 'ATTIVO',
         created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
         FOREIGN KEY (sede_id) REFERENCES sedi (id) ON DELETE CASCADE
     );
@@ -370,6 +372,8 @@ def init_db():
         numero_pezzi INTEGER NOT NULL DEFAULT 1,
         larghezza_mm INTEGER DEFAULT 60,
         altezza_mm INTEGER DEFAULT 40,
+        avviso_scadenza INTEGER DEFAULT 0,
+        stato_scadenza TEXT DEFAULT 'ATTIVO',
         idempotency_key TEXT UNIQUE,
         created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
         FOREIGN KEY (sede_id) REFERENCES sedi (id) ON DELETE CASCADE
@@ -463,9 +467,25 @@ def init_db():
             cursor.execute("ALTER TABLE haccp_etichette ADD COLUMN numero_pezzo INTEGER DEFAULT 1")
         if "lotto_id" not in cols_etichette:
             cursor.execute("ALTER TABLE haccp_etichette ADD COLUMN lotto_id INTEGER")
+        if "avviso_scadenza" not in cols_etichette:
+            cursor.execute("ALTER TABLE haccp_etichette ADD COLUMN avviso_scadenza INTEGER DEFAULT 0")
+        if "stato_scadenza" not in cols_etichette:
+            cursor.execute("ALTER TABLE haccp_etichette ADD COLUMN stato_scadenza TEXT DEFAULT 'ATTIVO'")
         conn.commit()
     except Exception as e:
         print(f"[Init DB] Nota migrazione etichette: {e}")
+
+    # Migrazioni dinamiche colonne haccp_lotti (protette da concorrenza multi-worker)
+    try:
+        cursor.execute("PRAGMA table_info(haccp_lotti)")
+        cols_lotti = [r["name"] for r in cursor.fetchall()]
+        if "avviso_scadenza" not in cols_lotti:
+            cursor.execute("ALTER TABLE haccp_lotti ADD COLUMN avviso_scadenza INTEGER DEFAULT 0")
+        if "stato_scadenza" not in cols_lotti:
+            cursor.execute("ALTER TABLE haccp_lotti ADD COLUMN stato_scadenza TEXT DEFAULT 'ATTIVO'")
+        conn.commit()
+    except Exception as e:
+        print(f"[Init DB] Nota migrazione lotti: {e}")
 
     # Migrazione dinamica colonne e allineamento temperature haccp_frigoriferi (protette da concorrenza multi-worker)
     try:

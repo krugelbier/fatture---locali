@@ -675,6 +675,9 @@ function adjustPiecesInput(delta) {
 
 async function loadHaccpLabels() {
   try {
+    // 0. Carica eventuale banner lampeggiante scadenze oggi
+    loadLabelsExpiringAlert();
+
     // 1. Carica lista prodotti con durate
     const pRes = await authFetch(`/api/haccp/labels/products?sede_id=${activeVenueId}`);
     const pData = await pRes.json();
@@ -847,6 +850,7 @@ async function handleCreateLabelSubmit(event) {
   const durationHours = parseInt(document.getElementById('label-duration-hours').textContent) || 48;
   const widthMm = parseInt(document.getElementById('label-width-mm').value) || 60;
   const heightMm = parseInt(document.getElementById('label-height-mm').value) || 40;
+  const avvisoScadenza = document.getElementById('label-avviso-scadenza') ? document.getElementById('label-avviso-scadenza').checked : true;
 
   // Chiave di idempotenza per prevenire doppi tocchi accidentali
   const idempotencyKey = `lot_${activeVenueId}_${Date.now()}_${Math.random().toString(36).substring(2, 9)}`;
@@ -866,6 +870,7 @@ async function handleCreateLabelSubmit(event) {
     durata_ore: durationHours,
     formato_larghezza_mm: widthMm,
     formato_altezza_mm: heightMm,
+    avviso_scadenza: avvisoScadenza,
     idempotency_key: idempotencyKey
   };
 
@@ -909,6 +914,10 @@ async function handleCreateLabelSubmit(event) {
     }
 
     loadHaccpLabelsHistory();
+    loadLabelsExpiringAlert();
+    if (typeof loadHaccpAlerts === 'function') {
+      loadHaccpAlerts();
+    }
   } catch (err) {
     console.error('Errore creazione etichetta:', err);
     showToast(err.message || 'Errore durante il salvataggio del lotto.', 'error');
@@ -1058,6 +1067,19 @@ async function loadHaccpLabelsHistory() {
         <td class="py-2.5 px-4 text-slate-600">
           <div>Prep: <span class="font-mono">${formatDisplayDateTime(lot.data_preparazione)}</span></div>
           <div class="font-bold text-emerald-900">Scad: <span class="font-mono">${formatDisplayDateTime(lot.data_scadenza)}</span></div>
+          ${lot.avviso_scadenza ? `
+            <div class="mt-1 flex items-center space-x-1">
+              ${lot.stato_scadenza === 'CONSUMATO' ? `
+                <span class="inline-flex items-center text-[10px] font-bold px-1.5 py-0.5 rounded bg-slate-100 text-slate-500 border border-slate-200">
+                  ✅ Consumato
+                </span>
+              ` : `
+                <span class="inline-flex items-center text-[10px] font-bold px-1.5 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-200">
+                  🔔 Avviso Attivo
+                </span>
+              `}
+            </div>
+          ` : ''}
         </td>
         <td class="py-2.5 px-4 text-center font-bold text-slate-700">
           <span class="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200 text-xs">
@@ -1066,6 +1088,11 @@ async function loadHaccpLabelsHistory() {
         </td>
         <td class="py-2.5 px-4 text-right">
           <div class="flex items-center justify-end space-x-1.5">
+            ${!isLegacy && lot.avviso_scadenza && lot.stato_scadenza === 'ATTIVO' ? `
+              <button onclick="handleConsumeLot(${lotId})" class="px-2 py-1 rounded-lg text-xs font-bold text-emerald-700 bg-emerald-50 hover:bg-emerald-100 border border-emerald-300 flex items-center space-x-1 transition-all" title="Segna come consumato / rimuovi avviso">
+                <span>✅ Consumato</span>
+              </button>
+            ` : ''}
             ${isLegacy ? `
               <button onclick="reprintSinglePiece(${lot.id})" class="px-2.5 py-1 rounded-lg text-xs font-bold text-slate-700 bg-slate-100 hover:bg-slate-200 border border-slate-300 flex items-center space-x-1">
                 <i data-lucide="printer" class="w-3.5 h-3.5 text-emerald-600"></i>
@@ -1211,6 +1238,93 @@ async function handleSaveHaccpProductSubmit(event) {
     loadHaccpLabels();
   } catch (err) {
     console.error(err);
+  }
+}
+
+// ----------------------------------------------------
+// BANNER LAMPEGGIANTE SCADENZE ETICHETTE HACCP
+// ----------------------------------------------------
+async function loadLabelsExpiringAlert() {
+  const container = document.getElementById('labels-expiring-alert-banner');
+  if (!container) return;
+
+  try {
+    const res = await authFetch(`/api/haccp/labels/expiring?sede_id=${activeVenueId}`);
+    if (!res.ok) {
+      container.classList.add('hidden');
+      return;
+    }
+    const data = await res.json();
+    const expiring = data.expiring || [];
+
+    if (expiring.length === 0) {
+      container.classList.add('hidden');
+      container.innerHTML = '';
+      return;
+    }
+
+    container.classList.remove('hidden');
+    container.innerHTML = `
+      <div class="banner-blinking-haccp p-4 sm:p-5 rounded-2xl border-2 border-red-500 bg-red-900 text-white shadow-2xl flex flex-col md:flex-row items-center justify-between gap-4">
+        <div class="flex items-start sm:items-center space-x-3 w-full">
+          <div class="flex-shrink-0 w-12 h-12 rounded-xl bg-red-950/80 border border-red-400/50 flex items-center justify-center text-2xl shadow-inner animate-bounce">
+            ⚠️
+          </div>
+          <div class="flex-1 min-w-0">
+            <div class="flex items-center space-x-2 flex-wrap">
+              <span class="px-2.5 py-0.5 rounded-full text-xs font-black tracking-wider uppercase bg-white text-red-700 shadow-sm">
+                ${expiring.length === 1 ? '1 PRODOTTO IN SCADENZA OGGI' : `${expiring.length} PRODOTTI IN SCADENZA OGGI`}
+              </span>
+              <span class="text-xs text-red-200 font-bold uppercase tracking-wider">Avviso HACCP Scadenze</span>
+            </div>
+            <div class="mt-2 space-y-2">
+              ${expiring.map(item => `
+                <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 p-2.5 rounded-xl bg-black/25 border border-red-400/30">
+                  <div class="flex items-center space-x-2 flex-wrap">
+                    <span class="font-black text-amber-300 font-mono text-sm">[${escapeHtml(item.lotto_interno)}]</span>
+                    <strong class="text-white text-base font-extrabold">${escapeHtml(item.prodotto)}</strong>
+                    <span class="text-xs bg-red-950 text-red-200 px-2 py-0.5 rounded border border-red-500/50 font-bold">${escapeHtml(item.stato_txt)}</span>
+                    <span class="text-xs text-red-200 font-medium">(${item.numero_pezzi} pz • Prep: ${escapeHtml(item.preparato_da)})</span>
+                  </div>
+                  <button onclick="handleConsumeLot(${item.lotto_id})" class="px-3.5 py-1.5 rounded-lg text-xs font-bold bg-emerald-600 hover:bg-emerald-500 active:bg-emerald-700 text-white shadow-md transition-all cursor-pointer flex items-center space-x-1 whitespace-nowrap self-end sm:self-auto active:scale-95">
+                    <span>✅ Segna come Consumato</span>
+                  </button>
+                </div>
+              `).join('')}
+            </div>
+          </div>
+        </div>
+      </div>
+    `;
+    lucide.createIcons();
+  } catch (err) {
+    console.error('Errore caricamento banner scadenze etichette:', err);
+    container.classList.add('hidden');
+  }
+}
+
+async function handleConsumeLot(lotId) {
+  if (!confirm('Vuoi contrassegnare questo lotto come consumato/smaltito?\nL\'avviso e il banner lampeggiante verranno disattivati.')) {
+    return;
+  }
+  try {
+    const res = await authFetch(`/api/haccp/labels/lots/${lotId}/consume`, {
+      method: 'POST'
+    });
+    if (!res.ok) {
+      const err = await res.json();
+      throw new Error(err.detail || 'Impossibile aggiornare lo stato del lotto.');
+    }
+    const data = await res.json();
+    showToast(data.message || 'Lotto contrassegnato come consumato.');
+    await loadLabelsExpiringAlert();
+    await loadHaccpLabelsHistory();
+    if (typeof loadHaccpAlerts === 'function') {
+      loadHaccpAlerts();
+    }
+  } catch (err) {
+    console.error(err);
+    showToast(err.message || 'Errore durante l\'aggiornamento.', 'error');
   }
 }
 
@@ -2923,6 +3037,10 @@ function handleAlertBannerClick(tabTarget, targetId) {
     setTimeout(() => {
       if (targetId) quickSelectFurnitureForClean(targetId);
     }, 150);
+  } else if (tabTarget === 'labels') {
+    setTimeout(() => {
+      loadLabelsExpiringAlert();
+    }, 150);
   }
 }
 
@@ -2936,7 +3054,8 @@ function renderTabSpecificAlerts() {
     { tab: 'cleaning_warehouse', elId: 'tab-alert-cleaning_warehouse' },
     { tab: 'cleaning_pantry', elId: 'tab-alert-cleaning_pantry' },
     { tab: 'pests', elId: 'tab-alert-pests' },
-    { tab: 'furniture', elId: 'tab-alert-furniture' }
+    { tab: 'furniture', elId: 'tab-alert-furniture' },
+    { tab: 'labels', elId: 'tab-alert-labels' }
   ];
 
   tabsToCheck.forEach(item => {
