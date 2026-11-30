@@ -1320,7 +1320,7 @@ async function handleConsumeLot(lotId) {
     await loadLabelsExpiringAlert();
     await loadHaccpLabelsHistory();
     if (typeof loadHaccpAlerts === 'function') {
-      loadHaccpAlerts();
+      await loadHaccpAlerts();
     }
   } catch (err) {
     console.error(err);
@@ -3054,8 +3054,7 @@ function renderTabSpecificAlerts() {
     { tab: 'cleaning_warehouse', elId: 'tab-alert-cleaning_warehouse' },
     { tab: 'cleaning_pantry', elId: 'tab-alert-cleaning_pantry' },
     { tab: 'pests', elId: 'tab-alert-pests' },
-    { tab: 'furniture', elId: 'tab-alert-furniture' },
-    { tab: 'labels', elId: 'tab-alert-labels' }
+    { tab: 'furniture', elId: 'tab-alert-furniture' }
   ];
 
   tabsToCheck.forEach(item => {
