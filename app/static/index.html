@@ -767,16 +767,95 @@
           <!-- Popolato dinamicamente da updateHaccpAlerts() -->
         </div>
 
-        <!-- 2.0 HUB PRINCIPALE HACCP (GRIGLIA A PULSANTI/TESSERE) -->
-        <div id="haccp-hub-view" class="space-y-6">
-          <div class="flex items-center justify-between bg-white p-5 rounded-2xl border border-slate-200 shadow-xs">
+        <!-- 2.0 MACRO-HUB HACCP (SCELTA AREA: CUCINA vs BAR) -->
+        <div id="haccp-macro-hub-view" class="space-y-6">
+          <div class="flex flex-wrap items-center justify-between gap-3 bg-white p-5 rounded-2xl border border-slate-200 shadow-xs">
             <div>
               <h2 class="text-xl font-black text-slate-900">Menù Autocontrollo HACCP</h2>
-              <p class="text-xs text-slate-500 mt-0.5">Seleziona una funzione per registrare i controlli o visualizzare lo storico</p>
+              <p class="text-xs text-slate-500 mt-0.5">Seleziona la macro-area operativa (Cucina o Bar) per gestire registri, pulizie e controlli</p>
             </div>
             <div class="flex items-center space-x-2">
               <span class="text-xs font-bold px-3 py-1.5 rounded-xl bg-emerald-50 text-emerald-700 border border-emerald-200">
                 Tablet &amp; Touch Friendly
+              </span>
+            </div>
+          </div>
+
+          <div id="haccp-macro-cards-grid" class="grid grid-cols-1 md:grid-cols-2 gap-6">
+            <!-- Macro-Card 1: CUCINA -->
+            <div id="haccp-macro-card-cucina" onclick="openHaccpMacro('cucina')" class="bg-white p-7 rounded-3xl border-2 border-slate-200 hover:border-emerald-500 hover:shadow-2xl transition-all cursor-pointer group flex flex-col justify-between active:scale-[0.98] relative overflow-hidden">
+              <div>
+                <div class="flex items-center justify-between gap-3 mb-5">
+                  <div class="w-16 h-16 rounded-2xl bg-emerald-50 text-emerald-600 group-hover:bg-emerald-600 group-hover:text-white flex items-center justify-center transition-all text-4xl shadow-xs">
+                    🍳
+                  </div>
+                  <div id="macro-badge-cucina" class="text-xs font-bold px-3 py-1.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">
+                    Area Cucina
+                  </div>
+                </div>
+                <h3 class="text-2xl font-black text-slate-900 group-hover:text-emerald-700 transition-colors">HACCP Cucina</h3>
+                <p class="text-sm text-slate-500 mt-2 leading-relaxed">
+                  Etichette alimenti e lotti, temperature frigoriferi, cambio olio friggitrici, pulizia cappa, muri, vetri, magazzino, dispensa, monitoraggio infestanti e pulizia mobili cucina.
+                </p>
+                <div class="mt-4 flex flex-wrap gap-1.5">
+                  <span class="text-[11px] font-semibold px-2 py-0.5 rounded-md bg-slate-100 text-slate-600">🏷️ Etichette</span>
+                  <span class="text-[11px] font-semibold px-2 py-0.5 rounded-md bg-slate-100 text-slate-600">❄️ Frigo</span>
+                  <span class="text-[11px] font-semibold px-2 py-0.5 rounded-md bg-slate-100 text-slate-600">🍟 Olio</span>
+                  <span class="text-[11px] font-semibold px-2 py-0.5 rounded-md bg-slate-100 text-slate-600">💨 Cappa</span>
+                  <span class="text-[11px] font-semibold px-2 py-0.5 rounded-md bg-slate-100 text-slate-600">🗄️ Mobili</span>
+                  <span class="text-[11px] font-semibold px-2 py-0.5 rounded-md bg-slate-100 text-slate-600">🥫 Dispensa</span>
+                </div>
+              </div>
+              <div class="mt-6 pt-4 border-t border-slate-100 flex items-center justify-between text-sm font-bold text-emerald-700">
+                <span>Apri sezione Cucina</span>
+                <i data-lucide="arrow-right" class="w-5 h-5 transform group-hover:translate-x-1.5 transition-transform"></i>
+              </div>
+            </div>
+
+            <!-- Macro-Card 2: BAR -->
+            <div id="haccp-macro-card-bar" onclick="openHaccpMacro('bar')" class="bg-white p-7 rounded-3xl border-2 border-slate-200 hover:border-amber-500 hover:shadow-2xl transition-all cursor-pointer group flex flex-col justify-between active:scale-[0.98] relative overflow-hidden">
+              <div>
+                <div class="flex items-center justify-between gap-3 mb-5">
+                  <div class="w-16 h-16 rounded-2xl bg-amber-50 text-amber-600 group-hover:bg-amber-500 group-hover:text-white flex items-center justify-center transition-all text-4xl shadow-xs">
+                    ☕
+                  </div>
+                  <div id="macro-badge-bar" class="text-xs font-bold px-3 py-1.5 rounded-full bg-amber-50 text-amber-800 border border-amber-200">
+                    Area Bar
+                  </div>
+                </div>
+                <h3 class="text-2xl font-black text-slate-900 group-hover:text-amber-700 transition-colors">HACCP Bar</h3>
+                <p class="text-sm text-slate-500 mt-2 leading-relaxed">
+                  Pulizie settimanali attrezzature e sala bar (macchina orzo, mensole bicchieri e amari, frigo succhi, vetrina brioches, frigo gelati, sala verde, tavoli/sgabelli/bancone) e pulizia mobili bar.
+                </p>
+                <div class="mt-4 flex flex-wrap gap-1.5">
+                  <span class="text-[11px] font-semibold px-2 py-0.5 rounded-md bg-amber-50 text-amber-800 border border-amber-200/70">🧽 Pulizie del Bar (7gg)</span>
+                  <span class="text-[11px] font-semibold px-2 py-0.5 rounded-md bg-purple-50 text-purple-800 border border-purple-200/70">🗄️ Pulizia Mobili Bar (7gg)</span>
+                </div>
+              </div>
+              <div class="mt-6 pt-4 border-t border-slate-100 flex items-center justify-between text-sm font-bold text-amber-700">
+                <span>Apri sezione Bar</span>
+                <i data-lucide="arrow-right" class="w-5 h-5 transform group-hover:translate-x-1.5 transition-transform"></i>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 2.0b HUB PRINCIPALE HACCP CUCINA (GRIGLIA A PULSANTI/TESSERE) -->
+        <div id="haccp-hub-view" class="space-y-6 hidden">
+          <div class="flex flex-wrap items-center justify-between gap-3 bg-white p-5 rounded-2xl border border-slate-200 shadow-xs">
+            <div class="flex items-center space-x-3">
+              <button id="btn-back-to-macro-from-cucina" onclick="backToHaccpMacroHub()" class="px-3.5 py-2 rounded-xl text-xs font-bold text-slate-800 bg-slate-100 hover:bg-slate-200 active:bg-slate-300 border border-slate-300 flex items-center space-x-1.5 transition-all cursor-pointer shadow-xs active:scale-95">
+                <i data-lucide="arrow-left" class="w-4 h-4 text-slate-600"></i>
+                <span>← Cucina / Bar</span>
+              </button>
+              <div>
+                <h2 class="text-xl font-black text-slate-900">🍳 Autocontrollo HACCP – Cucina</h2>
+                <p class="text-xs text-slate-500 mt-0.5">Seleziona una funzione della cucina per registrare i controlli o visualizzare lo storico</p>
+              </div>
+            </div>
+            <div class="flex items-center space-x-2">
+              <span class="text-xs font-bold px-3 py-1.5 rounded-xl bg-emerald-50 text-emerald-700 border border-emerald-200">
+                Area Cucina
               </span>
             </div>
           </div>
@@ -954,12 +1033,69 @@
           </div>
         </div>
 
+        <!-- 2.0c HUB PRINCIPALE HACCP BAR (GRIGLIA A PULSANTI/TESSERE) -->
+        <div id="haccp-bar-hub-view" class="space-y-6 hidden">
+          <div class="flex flex-wrap items-center justify-between gap-3 bg-white p-5 rounded-2xl border border-slate-200 shadow-xs">
+            <div class="flex items-center space-x-3">
+              <button id="btn-back-to-macro-from-bar" onclick="backToHaccpMacroHub()" class="px-3.5 py-2 rounded-xl text-xs font-bold text-slate-800 bg-slate-100 hover:bg-slate-200 active:bg-slate-300 border border-slate-300 flex items-center space-x-1.5 transition-all cursor-pointer shadow-xs active:scale-95">
+                <i data-lucide="arrow-left" class="w-4 h-4 text-slate-600"></i>
+                <span>← Cucina / Bar</span>
+              </button>
+              <div>
+                <h2 class="text-xl font-black text-slate-900">☕ Autocontrollo HACCP – Bar</h2>
+                <p class="text-xs text-slate-500 mt-0.5">Seleziona una sezione del bar per registrare pulizie settimanali o consultare lo storico</p>
+              </div>
+            </div>
+            <div class="flex items-center space-x-2">
+              <span class="text-xs font-bold px-3 py-1.5 rounded-xl bg-amber-50 text-amber-800 border border-amber-200">
+                Area Bar
+              </span>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-5">
+            <!-- Card Bar 1: Pulizie del Bar (7 attività settimanali) -->
+            <div id="haccp-card-bar_cleaning" onclick="openHaccpFunction('bar_cleaning')" class="bg-white p-6 rounded-2xl border-2 border-slate-200 hover:border-amber-500 hover:shadow-xl transition-all cursor-pointer group flex flex-col justify-between active:scale-[0.98]">
+              <div>
+                <div class="w-14 h-14 rounded-2xl bg-amber-50 text-amber-600 group-hover:bg-amber-500 group-hover:text-white flex items-center justify-center transition-all mb-4 text-3xl shadow-xs">
+                  🧽
+                </div>
+                <h3 class="text-lg font-extrabold text-slate-900 group-hover:text-amber-700 transition-colors">Pulizie del Bar</h3>
+                <p class="text-xs text-slate-500 mt-1.5 leading-relaxed">
+                  Checklist settimanale (7 giorni): Macchina Orzo, Mensole Bicchieri e Amari, Frigorifero Succhi di Frutta, Vetrina Brioches, Frigorifero Gelati, Spolverare Sala Verde, Gambe Tavoli/Sgabelli e Bancone Esterno.
+                </p>
+              </div>
+              <div class="mt-5 pt-3.5 border-t border-slate-100 flex items-center justify-between text-xs font-bold text-amber-700">
+                <span>Apri pulizie del bar</span>
+                <i data-lucide="arrow-right" class="w-4 h-4 transform group-hover:translate-x-1 transition-transform"></i>
+              </div>
+            </div>
+
+            <!-- Card Bar 2: Pulizia Mobili Bar -->
+            <div id="haccp-card-bar_furniture" onclick="openHaccpFunction('bar_furniture')" class="bg-white p-6 rounded-2xl border-2 border-slate-200 hover:border-purple-500 hover:shadow-xl transition-all cursor-pointer group flex flex-col justify-between active:scale-[0.98]">
+              <div>
+                <div class="w-14 h-14 rounded-2xl bg-purple-50 text-purple-600 group-hover:bg-purple-600 group-hover:text-white flex items-center justify-center transition-all mb-4 text-3xl shadow-xs">
+                  🗄️
+                </div>
+                <h3 class="text-lg font-extrabold text-slate-900 group-hover:text-purple-700 transition-colors">Pulizia Mobili Bar</h3>
+                <p class="text-xs text-slate-500 mt-1.5 leading-relaxed">
+                  Sanificazione settimanale (7 giorni) di mobili, banchi e piani bar numerati (MB1, MB2...) con stampa etichette adesive identificative.
+                </p>
+              </div>
+              <div class="mt-5 pt-3.5 border-t border-slate-100 flex items-center justify-between text-xs font-bold text-purple-700">
+                <span>Apri registro mobili bar</span>
+                <i data-lucide="arrow-right" class="w-4 h-4 transform group-hover:translate-x-1 transition-transform"></i>
+              </div>
+            </div>
+          </div>
+        </div>
+
         <!-- 2.1 TAB ETICHETTE ALIMENTI -->
         <div id="haccp-subview-labels" class="space-y-6 hidden">
           <div class="flex items-center justify-between bg-white p-3.5 rounded-2xl border border-slate-200 shadow-xs">
             <button onclick="backToHaccpHub()" class="px-4 py-2 rounded-xl text-xs font-bold text-slate-800 bg-slate-100 hover:bg-slate-200 active:bg-slate-300 border border-slate-300 flex items-center space-x-2 transition-all cursor-pointer shadow-xs active:scale-95">
               <i data-lucide="arrow-left" class="w-4 h-4 text-slate-600"></i>
-              <span>← Torna al Menù HACCP</span>
+              <span>← Torna al Menù Cucina</span>
             </button>
             <div class="flex items-center space-x-2">
               <span class="text-xs font-bold text-slate-400 uppercase tracking-wider">HACCP</span>
@@ -1227,7 +1363,7 @@
           <div class="flex items-center justify-between bg-white p-3.5 rounded-2xl border border-slate-200 shadow-xs">
             <button onclick="backToHaccpHub()" class="px-4 py-2 rounded-xl text-xs font-bold text-slate-800 bg-slate-100 hover:bg-slate-200 active:bg-slate-300 border border-slate-300 flex items-center space-x-2 transition-all cursor-pointer shadow-xs active:scale-95">
               <i data-lucide="arrow-left" class="w-4 h-4 text-slate-600"></i>
-              <span>← Torna al Menù HACCP</span>
+              <span>← Torna al Menù Cucina</span>
             </button>
             <div class="flex items-center space-x-2">
               <span class="text-xs font-bold text-slate-400 uppercase tracking-wider">HACCP</span>
@@ -1349,7 +1485,7 @@
           <div class="flex items-center justify-between bg-white p-3.5 rounded-2xl border border-slate-200 shadow-xs">
             <button onclick="backToHaccpHub()" class="px-4 py-2 rounded-xl text-xs font-bold text-slate-800 bg-slate-100 hover:bg-slate-200 active:bg-slate-300 border border-slate-300 flex items-center space-x-2 transition-all cursor-pointer shadow-xs active:scale-95">
               <i data-lucide="arrow-left" class="w-4 h-4 text-slate-600"></i>
-              <span>← Torna al Menù HACCP</span>
+              <span>← Torna al Menù Cucina</span>
             </button>
             <div class="flex items-center space-x-2">
               <span class="text-xs font-bold text-slate-400 uppercase tracking-wider">HACCP</span>
@@ -1401,7 +1537,7 @@
           <div class="flex items-center justify-between bg-white p-3.5 rounded-2xl border border-slate-200 shadow-xs">
             <button onclick="backToHaccpHub()" class="px-4 py-2 rounded-xl text-xs font-bold text-slate-800 bg-slate-100 hover:bg-slate-200 active:bg-slate-300 border border-slate-300 flex items-center space-x-2 transition-all cursor-pointer shadow-xs active:scale-95">
               <i data-lucide="arrow-left" class="w-4 h-4 text-slate-600"></i>
-              <span>← Torna al Menù HACCP</span>
+              <span>← Torna al Menù Cucina</span>
             </button>
             <div class="flex items-center space-x-2">
               <span class="text-xs font-bold text-slate-400 uppercase tracking-wider">HACCP</span>
@@ -1455,7 +1591,7 @@
           <div class="flex items-center justify-between bg-white p-3.5 rounded-2xl border border-slate-200 shadow-xs">
             <button onclick="backToHaccpHub()" class="px-4 py-2 rounded-xl text-xs font-bold text-slate-800 bg-slate-100 hover:bg-slate-200 active:bg-slate-300 border border-slate-300 flex items-center space-x-2 transition-all cursor-pointer shadow-xs active:scale-95">
               <i data-lucide="arrow-left" class="w-4 h-4 text-slate-600"></i>
-              <span>← Torna al Menù HACCP</span>
+              <span>← Torna al Menù Cucina</span>
             </button>
             <div class="flex items-center space-x-2">
               <span class="text-xs font-bold text-slate-400 uppercase tracking-wider">HACCP</span>
@@ -1525,7 +1661,7 @@
           <div class="flex items-center justify-between bg-white p-3.5 rounded-2xl border border-slate-200 shadow-xs">
             <button onclick="backToHaccpHub()" class="px-4 py-2 rounded-xl text-xs font-bold text-slate-800 bg-slate-100 hover:bg-slate-200 active:bg-slate-300 border border-slate-300 flex items-center space-x-2 transition-all cursor-pointer shadow-xs active:scale-95">
               <i data-lucide="arrow-left" class="w-4 h-4 text-slate-600"></i>
-              <span>← Torna al Menù HACCP</span>
+              <span>← Torna al Menù Cucina</span>
             </button>
             <div class="flex items-center space-x-2">
               <span class="text-xs font-bold text-slate-400 uppercase tracking-wider">HACCP</span>
@@ -1595,7 +1731,7 @@
           <div class="flex items-center justify-between bg-white p-3.5 rounded-2xl border border-slate-200 shadow-xs">
             <button onclick="backToHaccpHub()" class="px-4 py-2 rounded-xl text-xs font-bold text-slate-800 bg-slate-100 hover:bg-slate-200 active:bg-slate-300 border border-slate-300 flex items-center space-x-2 transition-all cursor-pointer shadow-xs active:scale-95">
               <i data-lucide="arrow-left" class="w-4 h-4 text-slate-600"></i>
-              <span>← Torna al Menù HACCP</span>
+              <span>← Torna al Menù Cucina</span>
             </button>
             <div class="flex items-center space-x-2">
               <span class="text-xs font-bold text-slate-400 uppercase tracking-wider">HACCP</span>
@@ -1665,7 +1801,7 @@
           <div class="flex items-center justify-between bg-white p-3.5 rounded-2xl border border-slate-200 shadow-xs">
             <button onclick="backToHaccpHub()" class="px-4 py-2 rounded-xl text-xs font-bold text-slate-800 bg-slate-100 hover:bg-slate-200 active:bg-slate-300 border border-slate-300 flex items-center space-x-2 transition-all cursor-pointer shadow-xs active:scale-95">
               <i data-lucide="arrow-left" class="w-4 h-4 text-slate-600"></i>
-              <span>← Torna al Menù HACCP</span>
+              <span>← Torna al Menù Cucina</span>
             </button>
             <div class="flex items-center space-x-2">
               <span class="text-xs font-bold text-slate-400 uppercase tracking-wider">HACCP</span>
@@ -1735,7 +1871,7 @@
           <div class="flex items-center justify-between bg-white p-3.5 rounded-2xl border border-slate-200 shadow-xs">
             <button onclick="backToHaccpHub()" class="px-4 py-2 rounded-xl text-xs font-bold text-slate-800 bg-slate-100 hover:bg-slate-200 active:bg-slate-300 border border-slate-300 flex items-center space-x-2 transition-all cursor-pointer shadow-xs active:scale-95">
               <i data-lucide="arrow-left" class="w-4 h-4 text-slate-600"></i>
-              <span>← Torna al Menù HACCP</span>
+              <span>← Torna al Menù Cucina</span>
             </button>
             <div class="flex items-center space-x-2">
               <span class="text-xs font-bold text-slate-400 uppercase tracking-wider">HACCP</span>
@@ -1926,7 +2062,7 @@
           <div class="flex items-center justify-between bg-white p-3.5 rounded-2xl border border-slate-200 shadow-xs">
             <button onclick="backToHaccpHub()" class="px-4 py-2 rounded-xl text-xs font-bold text-slate-800 bg-slate-100 hover:bg-slate-200 active:bg-slate-300 border border-slate-300 flex items-center space-x-2 transition-all cursor-pointer shadow-xs active:scale-[0.98]">
               <i data-lucide="arrow-left" class="w-4 h-4 text-slate-600"></i>
-              <span>← Torna al Menù HACCP</span>
+              <span>← Torna al Menù Cucina</span>
             </button>
             <div class="flex items-center space-x-2">
               <span class="text-xs font-bold text-slate-400 uppercase tracking-wider">HACCP</span>
@@ -2020,6 +2156,207 @@
                   </tr>
                 </thead>
                 <tbody id="furniture-history-table-body" class="divide-y divide-slate-100"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+
+        <!-- 2.11 TAB BAR: PULIZIE SETTIMANALI DEL BAR (7 ATTIVITÀ - SCADENZA 7 GIORNI) -->
+        <div id="haccp-subview-bar_cleaning" class="space-y-6 hidden">
+          <div class="flex items-center justify-between bg-white p-3.5 rounded-2xl border border-slate-200 shadow-xs">
+            <button onclick="backToHaccpBarHub()" class="px-4 py-2 rounded-xl text-xs font-bold text-slate-800 bg-slate-100 hover:bg-slate-200 active:bg-slate-300 border border-slate-300 flex items-center space-x-2 transition-all cursor-pointer shadow-xs active:scale-[0.98]">
+              <i data-lucide="arrow-left" class="w-4 h-4 text-slate-600"></i>
+              <span>← Torna al Menù Bar</span>
+            </button>
+            <div class="flex items-center space-x-2">
+              <span class="text-xs font-bold text-slate-400 uppercase tracking-wider">HACCP BAR</span>
+              <span class="text-slate-300">•</span>
+              <span class="text-sm font-extrabold text-amber-700">🧽 Pulizie del Bar</span>
+            </div>
+          </div>
+
+          <!-- Avviso tab-specifico per pulizie bar scadute -->
+          <div id="tab-alert-bar_cleaning" class="hidden"></div>
+
+          <!-- Header Pulizie Bar -->
+          <div class="flex flex-wrap items-center justify-between gap-3 bg-white p-4 rounded-2xl border border-slate-200 shadow-xs">
+            <div>
+              <h3 class="text-base font-bold text-slate-900">Registro Pulizie Settimanali del Bar</h3>
+              <p class="text-xs text-slate-500">Controllo e sanificazione con scadenza settimanale (ogni 7 giorni) per attrezzature e zone del Bar</p>
+            </div>
+            <span class="px-3 py-1.5 rounded-xl text-xs font-bold bg-amber-50 text-amber-800 border border-amber-200">
+              Cadenza: ogni 7 giorni
+            </span>
+          </div>
+
+          <!-- Griglia 7 Card Attività Pulizia Bar -->
+          <div id="bar-cleaning-cards-container" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4"></div>
+
+          <!-- Form Rapido Registra Pulizia Bar -->
+          <div id="card-record-bar-cleaning" class="bg-white p-6 rounded-2xl border-2 border-amber-200 shadow-sm space-y-4">
+            <h4 class="font-bold text-base text-slate-900 flex items-center space-x-2">
+              <i data-lucide="sparkles" class="w-5 h-5 text-amber-600"></i>
+              <span>Registra Intervento di Pulizia Bar</span>
+            </h4>
+
+            <form onsubmit="handleRecordBarCleaningSubmit(event)" class="space-y-4">
+              <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div>
+                  <label class="block text-xs font-bold uppercase text-slate-600 mb-1">Attività / Attrezzatura Bar *</label>
+                  <select id="bar-cleaning-select-task" required class="w-full text-base px-3 py-2.5 rounded-xl border border-slate-300 bg-white"></select>
+                </div>
+
+                <div>
+                  <label class="block text-xs font-bold uppercase text-slate-600 mb-1">Operatore *</label>
+                  <input type="text" id="bar-cleaning-operatore" required placeholder="Nome operatore" class="w-full text-base px-3 py-2.5 rounded-xl border border-slate-300">
+                </div>
+
+                <div>
+                  <label class="block text-xs font-bold uppercase text-slate-600 mb-1">Data &amp; Ora Intervento *</label>
+                  <input type="datetime-local" id="bar-cleaning-datetime" required class="w-full text-base px-3 py-2 rounded-xl border border-slate-300">
+                </div>
+              </div>
+
+              <div>
+                <label class="block text-xs font-bold uppercase text-slate-600 mb-1">Note / Prodotti Utilizzati (Opzionale)</label>
+                <input type="text" id="bar-cleaning-note" placeholder="es. Sanificato con detergente idoneo HACCP..." class="w-full text-sm px-3.5 py-2.5 rounded-xl border border-slate-300">
+              </div>
+
+              <div class="flex justify-end pt-2">
+                <button type="submit" class="w-full sm:w-auto py-3.5 px-8 rounded-xl text-base font-bold text-white bg-amber-600 hover:bg-amber-700 transition-colors shadow-md flex items-center justify-center space-x-2 cursor-pointer">
+                  <i data-lucide="check" class="w-5 h-5"></i>
+                  <span>Salva Pulizia Bar</span>
+                </button>
+              </div>
+            </form>
+          </div>
+
+          <!-- Storico Pulizie Bar -->
+          <div class="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
+            <div class="p-4 border-b border-slate-100 flex flex-wrap items-center justify-between gap-3 bg-slate-50">
+              <h4 class="font-bold text-sm text-slate-800">Storico Registrazioni Pulizie del Bar</h4>
+              <div class="flex items-center space-x-2">
+                <select id="bar-cleaning-history-filter" onchange="loadBarCleaningHistory()" class="text-xs px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white">
+                  <option value="">Tutte le attività Bar</option>
+                </select>
+              </div>
+            </div>
+            <div class="overflow-x-auto">
+              <table class="w-full text-left text-xs border-collapse">
+                <thead>
+                  <tr class="bg-slate-100/70 text-slate-600 font-semibold uppercase tracking-wider">
+                    <th class="py-2.5 px-4">Data &amp; Ora</th>
+                    <th class="py-2.5 px-4">Attività / Zona Bar</th>
+                    <th class="py-2.5 px-4">Operatore</th>
+                    <th class="py-2.5 px-4">Prossima Scadenza</th>
+                    <th class="py-2.5 px-4">Note / Prodotti</th>
+                  </tr>
+                </thead>
+                <tbody id="bar-cleaning-history-table-body" class="divide-y divide-slate-100"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+
+        <!-- 2.12 TAB BAR: PULIZIA MOBILI BAR (CADENZA 7 GIORNI & ETICHETTE MB1, MB2...) -->
+        <div id="haccp-subview-bar_furniture" class="space-y-6 hidden">
+          <div class="flex items-center justify-between bg-white p-3.5 rounded-2xl border border-slate-200 shadow-xs">
+            <button onclick="backToHaccpBarHub()" class="px-4 py-2 rounded-xl text-xs font-bold text-slate-800 bg-slate-100 hover:bg-slate-200 active:bg-slate-300 border border-slate-300 flex items-center space-x-2 transition-all cursor-pointer shadow-xs active:scale-[0.98]">
+              <i data-lucide="arrow-left" class="w-4 h-4 text-slate-600"></i>
+              <span>← Torna al Menù Bar</span>
+            </button>
+            <div class="flex items-center space-x-2">
+              <span class="text-xs font-bold text-slate-400 uppercase tracking-wider">HACCP BAR</span>
+              <span class="text-slate-300">•</span>
+              <span class="text-sm font-extrabold text-purple-700">🗄️ Pulizia Mobili Bar</span>
+            </div>
+          </div>
+
+          <!-- Avviso tab-specifico per mobili bar scaduti -->
+          <div id="tab-alert-bar_furniture" class="hidden"></div>
+
+          <!-- Header Mobili Bar -->
+          <div class="flex flex-wrap items-center justify-between gap-3 bg-white p-4 rounded-2xl border border-slate-200 shadow-xs">
+            <div>
+              <h3 class="text-base font-bold text-slate-900">Registro Sanificazione e Pulizia Mobili Bar</h3>
+              <p class="text-xs text-slate-500">Numerazione progressiva (MB1, MB2...), controllo scadenza ogni 7 giorni e stampa etichette identificative</p>
+            </div>
+            <div class="flex items-center space-x-2">
+              <button onclick="printAllFurnitureLabels('bar')" class="px-3.5 py-2 rounded-xl text-xs font-bold text-slate-700 bg-white hover:bg-slate-50 border border-slate-300 transition-colors flex items-center space-x-1.5 cursor-pointer shadow-xs">
+                <i data-lucide="printer" class="w-4 h-4 text-purple-600"></i>
+                <span>Stampa Tutte le Etichette</span>
+              </button>
+              <button id="btn-add-bar-furniture" onclick="openNewFurnitureModal('bar')" class="px-3.5 py-2 rounded-xl text-xs font-bold text-slate-700 bg-slate-100 hover:bg-slate-200 border border-slate-300 transition-colors hidden flex items-center space-x-1.5 cursor-pointer">
+                <i data-lucide="plus-circle" class="w-4 h-4 text-purple-600"></i>
+                <span>+ Aggiungi Nuovo Mobile Bar</span>
+              </button>
+            </div>
+          </div>
+
+          <!-- Cards Mobili Bar Attivi -->
+          <div id="bar-furniture-cards-container" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4"></div>
+
+          <!-- Form Rapido Registra Pulizia Mobile Bar -->
+          <div id="card-record-bar-furniture" class="bg-white p-6 rounded-2xl border-2 border-purple-200 shadow-sm space-y-4">
+            <h4 class="font-bold text-base text-slate-900 flex items-center space-x-2">
+              <i data-lucide="sparkles" class="w-5 h-5 text-purple-600"></i>
+              <span>Registra Sanificazione e Pulizia Mobile Bar</span>
+            </h4>
+
+            <form onsubmit="handleRecordFurnitureSubmit(event, 'bar')" class="space-y-4">
+              <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div>
+                  <label class="block text-xs font-bold uppercase text-slate-600 mb-1">Mobile / Banco Bar *</label>
+                  <select id="bar-furniture-select-mobile" required class="w-full text-base px-3 py-2.5 rounded-xl border border-slate-300 bg-white"></select>
+                </div>
+
+                <div>
+                  <label class="block text-xs font-bold uppercase text-slate-600 mb-1">Operatore *</label>
+                  <input type="text" id="bar-furniture-operatore" required placeholder="Nome operatore" class="w-full text-base px-3 py-2.5 rounded-xl border border-slate-300">
+                </div>
+
+                <div>
+                  <label class="block text-xs font-bold uppercase text-slate-600 mb-1">Data &amp; Ora Intervento *</label>
+                  <input type="datetime-local" id="bar-furniture-datetime" required class="w-full text-base px-3 py-2 rounded-xl border border-slate-300">
+                </div>
+              </div>
+
+              <div>
+                <label class="block text-xs font-bold uppercase text-slate-600 mb-1">Note / Prodotti Utilizzati (Opzionale)</label>
+                <input type="text" id="bar-furniture-note" placeholder="es. Sanificato banco e ripiani interni con prodotto HACCP..." class="w-full text-sm px-3.5 py-2.5 rounded-xl border border-slate-300">
+              </div>
+
+              <div class="flex justify-end pt-2">
+                <button type="submit" class="w-full sm:w-auto py-3.5 px-8 rounded-xl text-base font-bold text-white bg-slate-900 hover:bg-slate-800 transition-colors shadow-md flex items-center justify-center space-x-2 cursor-pointer">
+                  <i data-lucide="check" class="w-5 h-5 text-emerald-400"></i>
+                  <span>Salva Registrazione Pulizia</span>
+                </button>
+              </div>
+            </form>
+          </div>
+
+          <!-- Storico Pulizia Mobili Bar -->
+          <div class="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
+            <div class="p-4 border-b border-slate-100 flex flex-wrap items-center justify-between gap-3 bg-slate-50">
+              <h4 class="font-bold text-sm text-slate-800">Storico Registrazioni Pulizia Mobili Bar</h4>
+              <div class="flex items-center space-x-2">
+                <select id="bar-furniture-history-filter" onchange="loadFurnitureHistory('bar')" class="text-xs px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white">
+                  <option value="">Tutti i mobili bar</option>
+                </select>
+              </div>
+            </div>
+            <div class="overflow-x-auto">
+              <table class="w-full text-left text-xs border-collapse">
+                <thead>
+                  <tr class="bg-slate-100/70 text-slate-600 font-semibold uppercase tracking-wider">
+                    <th class="py-2.5 px-4">Data &amp; Ora</th>
+                    <th class="py-2.5 px-4">Codice</th>
+                    <th class="py-2.5 px-4">Mobile / Banco Bar</th>
+                    <th class="py-2.5 px-4">Operatore</th>
+                    <th class="py-2.5 px-4">Note / Prodotti</th>
+                  </tr>
+                </thead>
+                <tbody id="bar-furniture-history-table-body" class="divide-y divide-slate-100"></tbody>
               </table>
             </div>
           </div>
@@ -2591,8 +2928,8 @@
             <i data-lucide="plus-circle" class="w-5 h-5"></i>
           </div>
           <div>
-            <h3 class="font-bold text-base text-slate-900">Aggiungi Nuovo Mobile</h3>
-            <p class="text-[11px] text-slate-500">Assegna codice progressivo (M1, M2...) e nome</p>
+            <h3 id="modal-new-furniture-title" class="font-bold text-base text-slate-900">Aggiungi Nuovo Mobile</h3>
+            <p id="modal-new-furniture-subtitle" class="text-[11px] text-slate-500">Assegna codice progressivo (M1, M2...) e nome</p>
           </div>
         </div>
         <button onclick="closeModal('modal-haccp-furniture')" class="p-1 rounded-lg text-slate-400 hover:text-slate-600 cursor-pointer">
@@ -2601,6 +2938,7 @@
       </div>
 
       <form onsubmit="handleSaveFurnitureSubmit(event)" class="p-5 space-y-4 text-xs">
+        <input type="hidden" id="furniture-new-area" value="cucina">
         <div>
           <label class="block font-bold text-slate-800 mb-1">Codice Progressivo Mobile *</label>
           <input type="text" id="furniture-new-code" required placeholder="es. M1" class="w-full text-base font-mono font-bold px-3.5 py-2.5 rounded-xl border border-slate-300 focus:ring-2 focus:ring-purple-500 uppercase">
@@ -2647,6 +2985,7 @@
 
       <form onsubmit="handleEditFurnitureSubmit(event)" class="p-5 space-y-4 text-xs">
         <input type="hidden" id="furniture-edit-id">
+        <input type="hidden" id="furniture-edit-area" value="cucina">
         <div>
           <label class="block font-bold text-slate-800 mb-1">Codice Mobile *</label>
           <input type="text" id="furniture-edit-code" required class="w-full text-base font-mono font-bold px-3.5 py-2.5 rounded-xl border border-slate-300 focus:ring-2 focus:ring-blue-500 uppercase">
@@ -2847,6 +3186,6 @@
   </div>
 
   <!-- Scripts (con parametro versione per forzare il refresh della cache browser) -->
-  <script src="/static/js/app.js?v=20261130_label_expiry_alert_v15"></script>
+  <script src="/static/js/app.js?v=20261201_haccp_bar_macro_v16"></script>
 </body>
 </html>

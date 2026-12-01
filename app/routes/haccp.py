@@ -1293,10 +1293,20 @@ def get_pest_inspection_detail(inspection_id: int, user: dict = Depends(get_curr
 # ========================================================
 # 6.5 HACCP - PULIZIA E SANIFICAZIONE MOBILI (M1, M2, M3... - SCADENZA 7 GIORNI)
 # ========================================================
+# 6.5. HACCP - PULIZIA MOBILI & PIANI DI LAVORO (CUCINA & BAR, SCADENZA 7 GIORNI)
+# ========================================================
+def _normalize_furniture_area(area: Optional[str]) -> str:
+    a = (area or "cucina").strip().lower()
+    return "bar" if a == "bar" else "cucina"
+
+def _furniture_perm(area: str, action: str) -> str:
+    return f"haccp.bar.furniture.{action}" if area == "bar" else f"haccp.furniture.{action}"
+
 class FurnitureCreate(BaseModel):
     sede_id: int
     codice: Optional[str] = None
     nome: str
+    area: Optional[str] = "cucina" # 'cucina' | 'bar'
 
 class FurnitureUpdate(BaseModel):
     codice: Optional[str] = None
@@ -1314,24 +1324,27 @@ class FurnitureCleanRecord(BaseModel):
 @router.get("/furniture/list")
 def list_furniture(
     sede_id: int = Query(...),
+    area: str = Query("cucina"),
     include_inactive: bool = False,
     user: dict = Depends(get_current_user)
 ):
-    if not (user_has_permission(user, sede_id, "haccp.furniture.view") or user_has_permission(user, sede_id, "haccp.furniture.record")):
-        raise HTTPException(status_code=403, detail="Permesso non accordato per visualizzare i mobili.")
+    norm_area = _normalize_furniture_area(area)
+    if not (user_has_permission(user, sede_id, _furniture_perm(norm_area, "view")) or user_has_permission(user, sede_id, _furniture_perm(norm_area, "record"))):
+        raise HTTPException(status_code=403, detail=f"Permesso non accordato per visualizzare i mobili ({norm_area}).")
 
     conn = get_db()
     cursor = conn.cursor()
-    q = "SELECT * FROM haccp_mobili WHERE sede_id = ?"
+    q = "SELECT * FROM haccp_mobili WHERE sede_id = ? AND COALESCE(area, 'cucina') = ?"
     if not include_inactive:
         q += " AND is_active = 1"
     q += " ORDER BY ordine ASC, id ASC"
-    cursor.execute(q, (sede_id,))
+    cursor.execute(q, (sede_id, norm_area))
     furniture = []
     now = datetime.now()
 
     for r in cursor.fetchall():
         f = dict(r)
+        f["area"] = f.get("area") or "cucina"
         # Ultima pulizia registrata
         cursor.execute("""
             SELECT data_pulizia, ora_pulizia, operatore, note
@@ -1377,20 +1390,22 @@ def list_furniture(
 
         furniture.append(f)
 
-    # Prossimo codice suggerito per un nuovo mobile (es. M1, M2...)
+    # Prossimo codice suggerito per un nuovo mobile (es. M1, M2... per cucina / MB1, MB2... per bar)
+    prefix = "MB" if norm_area == "bar" else "M"
     max_num = 0
     for item in furniture:
         c = (item.get("codice") or "").strip().upper()
-        if c.startswith("M") and c[1:].isdigit():
-            max_num = max(max_num, int(c[1:]))
-    prossimo_codice = f"M{max_num + 1}"
+        if c.startswith(prefix) and c[len(prefix):].isdigit():
+            max_num = max(max_num, int(c[len(prefix):]))
+    prossimo_codice = f"{prefix}{max_num + 1}"
 
     conn.close()
-    return {"furniture": furniture, "count": len(furniture), "prossimo_codice": prossimo_codice}
+    return {"furniture": furniture, "count": len(furniture), "area": norm_area, "prossimo_codice": prossimo_codice}
 
 @router.post("/furniture")
 def add_furniture(req: FurnitureCreate, user: dict = Depends(get_current_user)):
-    verify_sede_permission(user, req.sede_id, "haccp.furniture.manage")
+    norm_area = _normalize_furniture_area(req.area)
+    verify_sede_permission(user, req.sede_id, _furniture_perm(norm_area, "manage"))
     f_nome = req.nome.strip()
     if not f_nome:
         raise HTTPException(status_code=400, detail="Il nome del mobile è obbligatorio.")
@@ -1398,21 +1413,22 @@ def add_furniture(req: FurnitureCreate, user: dict = Depends(get_current_user)):
     conn = get_db()
     cursor = conn.cursor()
 
+    prefix = "MB" if norm_area == "bar" else "M"
     code = (req.codice or "").strip().upper()
     if not code:
-        # Genera progressivo automatico M1, M2...
-        cursor.execute("SELECT codice FROM haccp_mobili WHERE sede_id = ?", (req.sede_id,))
+        # Genera progressivo automatico M1, M2... (cucina) o MB1, MB2... (bar)
+        cursor.execute("SELECT codice FROM haccp_mobili WHERE sede_id = ? AND COALESCE(area, 'cucina') = ?", (req.sede_id, norm_area))
         max_num = 0
         for r in cursor.fetchall():
             c = (r["codice"] or "").strip().upper()
-            if c.startswith("M") and c[1:].isdigit():
-                max_num = max(max_num, int(c[1:]))
-        code = f"M{max_num + 1}"
+            if c.startswith(prefix) and c[len(prefix):].isdigit():
+                max_num = max(max_num, int(c[len(prefix):]))
+        code = f"{prefix}{max_num + 1}"
 
     cursor.execute("""
-        INSERT INTO haccp_mobili (sede_id, codice, nome, is_active)
-        VALUES (?, ?, ?, 1)
-    """, (req.sede_id, code, f_nome))
+        INSERT INTO haccp_mobili (sede_id, codice, nome, area, is_active)
+        VALUES (?, ?, ?, ?, 1)
+    """, (req.sede_id, code, f_nome, norm_area))
     m_id = cursor.lastrowid
 
     now_d = datetime.now().strftime("%Y-%m-%d")
@@ -1420,8 +1436,8 @@ def add_furniture(req: FurnitureCreate, user: dict = Depends(get_current_user)):
     op_name = user.get("nome_completo") or user.get("username", "Amministratore")
     cursor.execute("""
         INSERT INTO haccp_pulizia_mobili (sede_id, mobile_id, data_pulizia, ora_pulizia, operatore, note)
-        VALUES (?, ?, ?, ?, ?, 'Attivazione iniziale e prima sanificazione mobile')
-    """, (req.sede_id, m_id, now_d, now_t, op_name))
+        VALUES (?, ?, ?, ?, ?, ?)
+    """, (req.sede_id, m_id, now_d, now_t, op_name, f"Attivazione iniziale e prima sanificazione mobile ({norm_area})"))
 
     conn.commit()
     conn.close()
@@ -1430,6 +1446,7 @@ def add_furniture(req: FurnitureCreate, user: dict = Depends(get_current_user)):
         "id": m_id,
         "codice": code,
         "nome": f_nome,
+        "area": norm_area,
         "message": f"Mobile '{code} - {f_nome}' aggiunto con successo."
     }
 
@@ -1443,7 +1460,8 @@ def update_furniture(furniture_id: int, req: FurnitureUpdate, user: dict = Depen
         conn.close()
         raise HTTPException(status_code=404, detail="Mobile non trovato.")
     current = dict(row)
-    verify_sede_permission(user, current["sede_id"], "haccp.furniture.manage")
+    norm_area = _normalize_furniture_area(current.get("area"))
+    verify_sede_permission(user, current["sede_id"], _furniture_perm(norm_area, "manage"))
 
     new_code = (req.codice or current["codice"]).strip().upper()
     new_name = (req.nome or current["nome"]).strip()
@@ -1462,12 +1480,13 @@ def update_furniture(furniture_id: int, req: FurnitureUpdate, user: dict = Depen
 def delete_furniture(furniture_id: int, user: dict = Depends(get_current_user)):
     conn = get_db()
     cursor = conn.cursor()
-    cursor.execute("SELECT sede_id, codice, nome FROM haccp_mobili WHERE id = ?", (furniture_id,))
+    cursor.execute("SELECT sede_id, codice, nome, area FROM haccp_mobili WHERE id = ?", (furniture_id,))
     row = cursor.fetchone()
     if not row:
         conn.close()
         raise HTTPException(status_code=404, detail="Mobile non trovato.")
-    verify_sede_permission(user, row["sede_id"], "haccp.furniture.manage")
+    norm_area = _normalize_furniture_area(row["area"])
+    verify_sede_permission(user, row["sede_id"], _furniture_perm(norm_area, "manage"))
     cursor.execute("UPDATE haccp_mobili SET is_active = 0 WHERE id = ?", (furniture_id,))
     conn.commit()
     conn.close()
@@ -1475,13 +1494,21 @@ def delete_furniture(furniture_id: int, user: dict = Depends(get_current_user)):
 
 @router.post("/furniture/record")
 def record_furniture_cleaning(req: FurnitureCleanRecord, user: dict = Depends(get_current_user)):
-    verify_sede_permission(user, req.sede_id, "haccp.furniture.record")
+    conn = get_db()
+    cursor = conn.cursor()
+    cursor.execute("SELECT sede_id, area FROM haccp_mobili WHERE id = ?", (req.mobile_id,))
+    mob_row = cursor.fetchone()
+    if not mob_row:
+        conn.close()
+        raise HTTPException(status_code=404, detail="Mobile non trovato.")
+
+    norm_area = _normalize_furniture_area(mob_row["area"])
+    verify_sede_permission(user, req.sede_id, _furniture_perm(norm_area, "record"))
+
     now = datetime.now()
     d_clean = req.data_pulizia or now.strftime("%Y-%m-%d")
     o_clean = req.ora_pulizia or now.strftime("%H:%M")
 
-    conn = get_db()
-    cursor = conn.cursor()
     cursor.execute("""
         INSERT INTO haccp_pulizia_mobili (sede_id, mobile_id, data_pulizia, ora_pulizia, operatore, note)
         VALUES (?, ?, ?, ?, ?, ?)
@@ -1494,27 +1521,226 @@ def record_furniture_cleaning(req: FurnitureCleanRecord, user: dict = Depends(ge
 @router.get("/furniture/history")
 def get_furniture_history(
     sede_id: int = Query(...),
+    area: str = Query("cucina"),
     mobile_id: Optional[int] = None,
     user: dict = Depends(get_current_user)
 ):
-    verify_sede_permission(user, sede_id, "haccp.furniture.view")
+    norm_area = _normalize_furniture_area(area)
+    if not (user_has_permission(user, sede_id, _furniture_perm(norm_area, "view")) or user_has_permission(user, sede_id, _furniture_perm(norm_area, "record"))):
+        raise HTTPException(status_code=403, detail=f"Permesso non accordato per consultare lo storico mobili ({norm_area}).")
     conn = get_db()
     cursor = conn.cursor()
     query = """
         SELECT p.*, m.codice as mobile_codice, m.nome as mobile_nome,
+               COALESCE(m.area, 'cucina') as area,
                (m.codice || ' - ' || m.nome) as mobile_completo,
                (p.data_pulizia || ' ' || p.ora_pulizia) as data_ora
         FROM haccp_pulizia_mobili p
         JOIN haccp_mobili m ON p.mobile_id = m.id
-        WHERE p.sede_id = ?
+        WHERE p.sede_id = ? AND COALESCE(m.area, 'cucina') = ?
     """
-    params = [sede_id]
+    params: List[Any] = [sede_id, norm_area]
     if mobile_id:
         query += " AND p.mobile_id = ?"
         params.append(mobile_id)
     query += " ORDER BY p.data_pulizia DESC, p.ora_pulizia DESC, p.id DESC LIMIT 100"
     cursor.execute(query, params)
     records = [dict(r) for r in cursor.fetchall()]
+    conn.close()
+    return {"records": records, "history": records, "area": norm_area, "count": len(records)}
+
+# ========================================================
+# 6.6. HACCP BAR - PULIZIE SETTIMANALI DEL BAR (7 ATTIVITÀ - SCADENZA 7 GIORNI)
+# ========================================================
+BAR_CLEANING_ITEMS = [
+    {
+        "key": "bar_macchina_orzo",
+        "nome": "Macchina Orzo",
+        "icon": "☕",
+        "descrizione": "Pulizia e igienizzazione settimanale macchina orzo, contenitori e ugelli"
+    },
+    {
+        "key": "bar_mensole_bicchieri_amari",
+        "nome": "Mensole Bicchieri e Amari",
+        "icon": "🥃",
+        "descrizione": "Detersione e sanificazione settimanale mensole bicchieri, calici e bottigliera amari"
+    },
+    {
+        "key": "bar_frigo_succhi",
+        "nome": "Frigorifero Succhi di Frutta",
+        "icon": "🧃",
+        "descrizione": "Pulizia interna ripiani, guarnizioni e vetri del frigorifero succhi di frutta"
+    },
+    {
+        "key": "bar_vetrina_brioches",
+        "nome": "Vetrina Brioches",
+        "icon": "🥐",
+        "descrizione": "Detersione e sanificazione settimanale vetrina brioches, vassoi e vetri"
+    },
+    {
+        "key": "bar_frigo_gelati",
+        "nome": "Frigorifero Gelati",
+        "icon": "🍨",
+        "descrizione": "Pulizia e igienizzazione settimanale frigorifero / pozzetto gelati e guarnizioni"
+    },
+    {
+        "key": "bar_sala_verde",
+        "nome": "Spolverare Sala Verde",
+        "icon": "🌿",
+        "descrizione": "Spolveratura settimanale arredi, superfici, mensole e davanzali Sala Verde"
+    },
+    {
+        "key": "bar_tavoli_sgabelli_bancone",
+        "nome": "Gambe Tavoli, Sgabelli e Bancone Esterno",
+        "icon": "🪑",
+        "descrizione": "Pulizia settimanale basamenti tavoli, sgabelli e rivestimento esterno del bancone"
+    },
+]
+BAR_CLEANING_MAP = {item["key"]: item for item in BAR_CLEANING_ITEMS}
+
+class BarCleaningRecordCreate(BaseModel):
+    sede_id: int
+    tipo_pulizia: str
+    data_esecuzione: Optional[str] = None # YYYY-MM-DD
+    ora_esecuzione: Optional[str] = None  # HH:MM
+    operatore: str
+    note: Optional[str] = ""
+
+@router.get("/bar/cleaning/overview")
+def get_bar_cleaning_overview(
+    sede_id: int = Query(...),
+    user: dict = Depends(get_current_user)
+):
+    if not (user_has_permission(user, sede_id, "haccp.bar.cleaning.view") or user_has_permission(user, sede_id, "haccp.bar.cleaning.record")):
+        raise HTTPException(status_code=403, detail="Permesso non accordato per visualizzare le pulizie del Bar.")
+
+    conn = get_db()
+    cursor = conn.cursor()
+    now = datetime.now()
+    items = []
+    overdue_count = 0
+
+    for cfg in BAR_CLEANING_ITEMS:
+        cursor.execute("""
+            SELECT data_esecuzione, ora_esecuzione, operatore, note, prossima_scadenza
+            FROM haccp_pulizie
+            WHERE sede_id = ? AND tipo_pulizia = ?
+            ORDER BY data_esecuzione DESC, ora_esecuzione DESC, id DESC
+            LIMIT 1
+        """, (sede_id, cfg["key"]))
+        last = cursor.fetchone()
+        item = dict(cfg)
+
+        if last:
+            last_dict = dict(last)
+            item["ultima_data"] = f"{last_dict['data_esecuzione']} {last_dict['ora_esecuzione'] or '00:00'}"
+            item["ultimo_operatore"] = last_dict["operatore"]
+            item["ultime_note"] = last_dict["note"]
+            try:
+                last_dt = datetime.strptime(item["ultima_data"], "%Y-%m-%d %H:%M")
+            except ValueError:
+                last_dt = datetime.strptime(item["ultima_data"][:10], "%Y-%m-%d")
+
+            deadline = last_dt + timedelta(days=7)
+            item["prossima_scadenza"] = deadline.strftime("%Y-%m-%d")
+            item["prossima_scadenza_label"] = deadline.strftime("%d/%m/%Y")
+            item["is_scaduto"] = now > deadline
+            if item["is_scaduto"]:
+                overdue_count += 1
+                delta_scad = now - deadline
+                item["overdue_text"] = f"Scaduta da {HaccpService.format_time_elapsed(delta_scad)}"
+            else:
+                item["overdue_text"] = "In regola"
+        else:
+            overdue_count += 1
+            item["ultima_data"] = None
+            item["ultimo_operatore"] = None
+            item["ultime_note"] = None
+            item["prossima_scadenza"] = None
+            item["prossima_scadenza_label"] = "Da eseguire"
+            item["is_scaduto"] = True
+            item["overdue_text"] = "Prima registrazione da effettuare"
+
+        items.append(item)
+
+    conn.close()
+    return {"items": items, "count": len(items), "overdue_count": overdue_count}
+
+@router.post("/bar/cleaning/record")
+def record_bar_cleaning(req: BarCleaningRecordCreate, user: dict = Depends(get_current_user)):
+    tipo = (req.tipo_pulizia or "").strip().lower()
+    if tipo not in BAR_CLEANING_MAP:
+        raise HTTPException(status_code=400, detail="Attività di pulizia Bar non valida.")
+
+    verify_sede_permission(user, req.sede_id, "haccp.bar.cleaning.record")
+
+    now = datetime.now()
+    d_exec = req.data_esecuzione or now.strftime("%Y-%m-%d")
+    o_exec = req.ora_esecuzione or now.strftime("%H:%M")
+    exec_date = datetime.strptime(d_exec, "%Y-%m-%d").date()
+    prossima_scadenza = exec_date + timedelta(days=7)
+
+    conn = get_db()
+    cursor = conn.cursor()
+    cursor.execute("""
+        INSERT INTO haccp_pulizie (
+            sede_id, tipo_pulizia, data_esecuzione, ora_esecuzione,
+            operatore, note, prossima_scadenza
+        ) VALUES (?, ?, ?, ?, ?, ?, ?)
+    """, (
+        req.sede_id, tipo, d_exec, o_exec,
+        req.operatore.strip(), req.note.strip() if req.note else None,
+        prossima_scadenza.strftime("%Y-%m-%d")
+    ))
+    c_id = cursor.lastrowid
+    conn.commit()
+    conn.close()
+
+    nome_att = BAR_CLEANING_MAP[tipo]["nome"]
+    return {
+        "success": True,
+        "id": c_id,
+        "prossima_scadenza": prossima_scadenza.strftime("%Y-%m-%d"),
+        "message": f"Pulizia Bar '{nome_att}' registrata con successo (Prossima scadenza: {prossima_scadenza.strftime('%d/%m/%Y')})."
+    }
+
+@router.get("/bar/cleaning/history")
+def get_bar_cleaning_history(
+    sede_id: int = Query(...),
+    tipo_pulizia: Optional[str] = None,
+    user: dict = Depends(get_current_user)
+):
+    if not (user_has_permission(user, sede_id, "haccp.bar.cleaning.view") or user_has_permission(user, sede_id, "haccp.bar.cleaning.record")):
+        raise HTTPException(status_code=403, detail="Permesso non accordato per consultare lo storico pulizie del Bar.")
+
+    conn = get_db()
+    cursor = conn.cursor()
+    bar_keys = list(BAR_CLEANING_MAP.keys())
+
+    if tipo_pulizia and tipo_pulizia in BAR_CLEANING_MAP:
+        cursor.execute("""
+            SELECT * FROM haccp_pulizie
+            WHERE sede_id = ? AND tipo_pulizia = ?
+            ORDER BY data_esecuzione DESC, ora_esecuzione DESC, id DESC
+            LIMIT 120
+        """, (sede_id, tipo_pulizia))
+    else:
+        placeholders = ",".join(["?"] * len(bar_keys))
+        cursor.execute(f"""
+            SELECT * FROM haccp_pulizie
+            WHERE sede_id = ? AND tipo_pulizia IN ({placeholders})
+            ORDER BY data_esecuzione DESC, ora_esecuzione DESC, id DESC
+            LIMIT 120
+        """, [sede_id] + bar_keys)
+
+    records = []
+    for r in cursor.fetchall():
+        d = dict(r)
+        cfg = BAR_CLEANING_MAP.get(d["tipo_pulizia"], {})
+        d["nome_attivita"] = cfg.get("nome", d["tipo_pulizia"])
+        d["icon"] = cfg.get("icon", "🧽")
+        records.append(d)
+
     conn.close()
     return {"records": records, "history": records, "count": len(records)}
 
@@ -1793,9 +2019,9 @@ def get_haccp_alerts(
                     "messaggio": f"Monitoraggio infestanti: scaduto da {txt_scad} (Ultimo: {last_dt.strftime('%d/%m/%Y %H:%M')})"
                 })
 
-    # 6. Pulizia Mobili & Piani di Lavoro (scaduto dopo più di 7 giorni, per ogni mobile attivo)
+    # 6. Pulizia Mobili & Piani di Lavoro CUCINA (scaduto dopo più di 7 giorni, per ogni mobile attivo cucina)
     if user_has_permission(user, sede_id, "haccp.furniture.view") or user_has_permission(user, sede_id, "haccp.furniture.record"):
-        cursor.execute("SELECT id, codice, nome FROM haccp_mobili WHERE sede_id = ? AND is_active = 1", (sede_id,))
+        cursor.execute("SELECT id, codice, nome FROM haccp_mobili WHERE sede_id = ? AND is_active = 1 AND COALESCE(area, 'cucina') = 'cucina'", (sede_id,))
         for mb in cursor.fetchall():
             cursor.execute("""
                 SELECT data_pulizia, ora_pulizia
@@ -1810,7 +2036,8 @@ def get_haccp_alerts(
                     "id": f"alert-furniture-{mb['id']}-never",
                     "tipo": "furniture",
                     "tab": "furniture",
-                    "titolo": "Pulizia mobile",
+                    "area": "cucina",
+                    "titolo": "Pulizia mobile cucina",
                     "target_id": mb["id"],
                     "nome_attrezzatura": f"{mb['codice']} - {mb['nome']}",
                     "is_first_time": True,
@@ -1834,7 +2061,8 @@ def get_haccp_alerts(
                         "id": f"alert-furniture-{mb['id']}-overdue",
                         "tipo": "furniture",
                         "tab": "furniture",
-                        "titolo": "Pulizia mobile",
+                        "area": "cucina",
+                        "titolo": "Pulizia mobile cucina",
                         "target_id": mb["id"],
                         "nome_attrezzatura": f"{mb['codice']} - {mb['nome']}",
                         "is_first_time": False,
@@ -1875,6 +2103,7 @@ def get_haccp_alerts(
                     "id": f"alert-label-lot-{lot_row['id']}",
                     "tipo": "labels",
                     "tab": "labels",
+                    "area": "cucina",
                     "titolo": "Prodotto in scadenza",
                     "target_id": lot_row["id"],
                     "nome_attrezzatura": f"{lot_row['lotto_interno']} - {lot_row['prodotto']}",
@@ -1884,6 +2113,114 @@ def get_haccp_alerts(
                     "overdue_text": "Scade oggi / Scaduto",
                     "messaggio": msg
                 })
+
+    # 8. HACCP BAR - Pulizie Settimanali del Bar (7 attività, scadenza ogni 7 giorni)
+    if user_has_permission(user, sede_id, "haccp.bar.cleaning.view") or user_has_permission(user, sede_id, "haccp.bar.cleaning.record"):
+        for cfg in BAR_CLEANING_ITEMS:
+            cursor.execute("""
+                SELECT data_esecuzione, ora_esecuzione
+                FROM haccp_pulizie
+                WHERE sede_id = ? AND tipo_pulizia = ?
+                ORDER BY data_esecuzione DESC, ora_esecuzione DESC, id DESC
+                LIMIT 1
+            """, (sede_id, cfg["key"]))
+            b_row = cursor.fetchone()
+            if not b_row:
+                alerts.append({
+                    "id": f"alert-bar-clean-{cfg['key']}-never",
+                    "tipo": "bar_cleaning",
+                    "tab": "bar_cleaning",
+                    "area": "bar",
+                    "titolo": "Pulizia Bar",
+                    "target_id": cfg["key"],
+                    "nome_attrezzatura": f"Bar – {cfg['nome']}",
+                    "is_first_time": True,
+                    "ultima_registrazione": None,
+                    "scadenza": None,
+                    "overdue_text": "Prima registrazione da effettuare",
+                    "messaggio": f"Bar '{cfg['nome']}': Prima registrazione pulizia da effettuare"
+                })
+            else:
+                last_dt_str = f"{b_row['data_esecuzione']} {b_row['ora_esecuzione'] or '00:00'}"
+                try:
+                    last_dt = datetime.strptime(last_dt_str, "%Y-%m-%d %H:%M")
+                except ValueError:
+                    last_dt = datetime.strptime(last_dt_str[:16], "%Y-%m-%d %H:%M")
+                deadline = last_dt + timedelta(days=7)
+                if now > deadline:
+                    delta_scad = now - deadline
+                    txt_scad = HaccpService.format_time_elapsed(delta_scad)
+                    alerts.append({
+                        "id": f"alert-bar-clean-{cfg['key']}-overdue",
+                        "tipo": "bar_cleaning",
+                        "tab": "bar_cleaning",
+                        "area": "bar",
+                        "titolo": "Pulizia Bar",
+                        "target_id": cfg["key"],
+                        "nome_attrezzatura": f"Bar – {cfg['nome']}",
+                        "is_first_time": False,
+                        "ultima_registrazione": last_dt_str,
+                        "scadenza": deadline.strftime("%Y-%m-%d %H:%M"),
+                        "overdue_text": f"Scaduta da {txt_scad}",
+                        "messaggio": f"Bar '{cfg['nome']}': pulizia scaduta da {txt_scad} (Ultima: {last_dt.strftime('%d/%m/%Y')})"
+                    })
+
+    # 9. HACCP BAR - Pulizia Mobili Bar (scaduto dopo più di 7 giorni, per ogni mobile bar attivo)
+    if user_has_permission(user, sede_id, "haccp.bar.furniture.view") or user_has_permission(user, sede_id, "haccp.bar.furniture.record"):
+        cursor.execute("SELECT id, codice, nome FROM haccp_mobili WHERE sede_id = ? AND is_active = 1 AND area = 'bar'", (sede_id,))
+        for mb in cursor.fetchall():
+            cursor.execute("""
+                SELECT data_pulizia, ora_pulizia
+                FROM haccp_pulizia_mobili
+                WHERE mobile_id = ?
+                ORDER BY data_pulizia DESC, ora_pulizia DESC, id DESC
+                LIMIT 1
+            """, (mb["id"],))
+            p_row = cursor.fetchone()
+            if not p_row:
+                alerts.append({
+                    "id": f"alert-bar-furniture-{mb['id']}-never",
+                    "tipo": "bar_furniture",
+                    "tab": "bar_furniture",
+                    "area": "bar",
+                    "titolo": "Pulizia mobile Bar",
+                    "target_id": mb["id"],
+                    "nome_attrezzatura": f"Bar {mb['codice']} - {mb['nome']}",
+                    "is_first_time": True,
+                    "ultima_registrazione": None,
+                    "scadenza": None,
+                    "overdue_text": "Prima registrazione da effettuare",
+                    "messaggio": f"Mobile Bar '{mb['codice']} - {mb['nome']}': Prima registrazione pulizia da effettuare"
+                })
+            else:
+                last_dt_str = f"{p_row['data_pulizia']} {p_row['ora_pulizia'] or '00:00'}"
+                try:
+                    last_dt = datetime.strptime(last_dt_str, "%Y-%m-%d %H:%M")
+                except ValueError:
+                    last_dt = datetime.strptime(last_dt_str[:16], "%Y-%m-%d %H:%M")
+                deadline = last_dt + timedelta(days=7)
+                if now > deadline:
+                    delta_scad = now - deadline
+                    txt_scad = HaccpService.format_time_elapsed(delta_scad)
+                    alerts.append({
+                        "id": f"alert-bar-furniture-{mb['id']}-overdue",
+                        "tipo": "bar_furniture",
+                        "tab": "bar_furniture",
+                        "area": "bar",
+                        "titolo": "Pulizia mobile Bar",
+                        "target_id": mb["id"],
+                        "nome_attrezzatura": f"Bar {mb['codice']} - {mb['nome']}",
+                        "is_first_time": False,
+                        "ultima_registrazione": last_dt_str,
+                        "scadenza": deadline.strftime("%Y-%m-%d %H:%M"),
+                        "overdue_text": f"Scaduta da {txt_scad}",
+                        "messaggio": f"Mobile Bar '{mb['codice']} - {mb['nome']}': pulizia scaduta da {txt_scad} (Ultima: {last_dt.strftime('%d/%m/%Y')})"
+                    })
+
+    # Assicura che ogni alert abbia il campo 'area' ('cucina' di default)
+    for a in alerts:
+        if "area" not in a:
+            a["area"] = "cucina"
 
     conn.close()
     return {"alerts": alerts, "count": len(alerts), "sede_id": sede_id}
@@ -1976,8 +2313,9 @@ def admin_reset_alerts(
                 VALUES (?, ?, ?, ?, ?, 'Reset rapido controlli eseguito da Amministratore')
             """, (s_id, fg["id"], today_str, now_time_str, operatore_str))
 
-        # 4. Pulizie Generali (muri, vetri, magazzino, dispensa)
-        for tipo_p in ["muri", "vetri", "magazzino", "dispensa"]:
+        # 4. Pulizie Generali Cucina (muri, vetri, magazzino, dispensa) + Pulizie Settimanali Bar (7 voci)
+        all_clean_types = ["muri", "vetri", "magazzino", "dispensa"] + [item["key"] for item in BAR_CLEANING_ITEMS]
+        for tipo_p in all_clean_types:
             if tipo_p in ("muri", "vetri"):
                 next_scad = HaccpService.add_calendar_month(now).date().isoformat()
             else:

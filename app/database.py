@@ -13,40 +13,47 @@ ALL_PERMISSIONS = [
     ("fatture.import", "Fatture e prezzi", "Importare fatture"),
     ("fatture.assign", "Fatture e prezzi", "Assegnarle o correggerne l'assegnazione"),
     ("fatture.products", "Fatture e prezzi", "Gestire le associazioni tra prodotti"),
-    # HACCP - Etichette
-    ("haccp.labels.view", "HACCP – Etichette", "Consultare lo storico"),
-    ("haccp.labels.create", "HACCP – Etichette", "Creare etichette e lotti"),
-    ("haccp.labels.print", "HACCP – Etichette", "Stampare e ristampare"),
-    # HACCP - Temperature
-    ("haccp.temp.view", "HACCP – Temperature", "Consultare lo storico"),
-    ("haccp.temp.record", "HACCP – Temperature", "Registrare i controlli"),
-    ("haccp.temp.manage", "HACCP – Temperature", "Gestire e rinominare i frigoriferi"),
-    # HACCP - Cambio olio
-    ("haccp.oil.view", "HACCP – Cambio olio", "Consultare lo storico"),
-    ("haccp.oil.record", "HACCP – Cambio olio", "Registrare i cambi"),
-    ("haccp.oil.manage", "HACCP – Cambio olio", "Configurare le friggitrici"),
-    # HACCP - Pulizia cappa
-    ("haccp.hood.view", "HACCP – Pulizia cappa", "Consultare lo storico"),
-    ("haccp.hood.record", "HACCP – Pulizia cappa", "Registrare la pulizia"),
-    # HACCP - Pulizia muri
-    ("haccp.cleaning.walls.view", "HACCP – Pulizia muri", "Consultare lo storico"),
-    ("haccp.cleaning.walls.record", "HACCP – Pulizia muri", "Registrare la pulizia"),
-    # HACCP - Pulizia vetri
-    ("haccp.cleaning.windows.view", "HACCP – Pulizia vetri", "Consultare lo storico"),
-    ("haccp.cleaning.windows.record", "HACCP – Pulizia vetri", "Registrare la pulizia"),
-    # HACCP - Pulizia magazzino
-    ("haccp.cleaning.warehouse.view", "HACCP – Pulizia magazzino", "Consultare lo storico"),
-    ("haccp.cleaning.warehouse.record", "HACCP – Pulizia magazzino", "Registrare la pulizia"),
-    # HACCP - Pulizia dispensa
-    ("haccp.cleaning.pantry.view", "HACCP – Pulizia dispensa", "Consultare lo storico"),
-    ("haccp.cleaning.pantry.record", "HACCP – Pulizia dispensa", "Registrare la pulizia"),
-    # HACCP - Monitoraggio infestanti
-    ("haccp.pests.view", "HACCP – Monitoraggio infestanti", "Consultare lo storico"),
-    ("haccp.pests.record", "HACCP – Monitoraggio infestanti", "Registrare la verifica"),
-    # HACCP - Pulizia mobili
-    ("haccp.furniture.view", "HACCP – Pulizia mobili", "Consultare lo storico pulizia mobili"),
-    ("haccp.furniture.record", "HACCP – Pulizia mobili", "Registrare la pulizia mobili"),
-    ("haccp.furniture.manage", "HACCP – Pulizia mobili", "Configurare e aggiungere mobili"),
+    # HACCP Cucina - Etichette
+    ("haccp.labels.view", "HACCP Cucina – Etichette", "Consultare lo storico"),
+    ("haccp.labels.create", "HACCP Cucina – Etichette", "Creare etichette e lotti"),
+    ("haccp.labels.print", "HACCP Cucina – Etichette", "Stampare e ristampare"),
+    # HACCP Cucina - Temperature
+    ("haccp.temp.view", "HACCP Cucina – Temperature", "Consultare lo storico"),
+    ("haccp.temp.record", "HACCP Cucina – Temperature", "Registrare i controlli"),
+    ("haccp.temp.manage", "HACCP Cucina – Temperature", "Gestire e rinominare i frigoriferi"),
+    # HACCP Cucina - Cambio olio
+    ("haccp.oil.view", "HACCP Cucina – Cambio olio", "Consultare lo storico"),
+    ("haccp.oil.record", "HACCP Cucina – Cambio olio", "Registrare i cambi"),
+    ("haccp.oil.manage", "HACCP Cucina – Cambio olio", "Configurare le friggitrici"),
+    # HACCP Cucina - Pulizia cappa
+    ("haccp.hood.view", "HACCP Cucina – Pulizia cappa", "Consultare lo storico"),
+    ("haccp.hood.record", "HACCP Cucina – Pulizia cappa", "Registrare la pulizia"),
+    # HACCP Cucina - Pulizia muri
+    ("haccp.cleaning.walls.view", "HACCP Cucina – Pulizia muri", "Consultare lo storico"),
+    ("haccp.cleaning.walls.record", "HACCP Cucina – Pulizia muri", "Registrare la pulizia"),
+    # HACCP Cucina - Pulizia vetri
+    ("haccp.cleaning.windows.view", "HACCP Cucina – Pulizia vetri", "Consultare lo storico"),
+    ("haccp.cleaning.windows.record", "HACCP Cucina – Pulizia vetri", "Registrare la pulizia"),
+    # HACCP Cucina - Pulizia magazzino
+    ("haccp.cleaning.warehouse.view", "HACCP Cucina – Pulizia magazzino", "Consultare lo storico"),
+    ("haccp.cleaning.warehouse.record", "HACCP Cucina – Pulizia magazzino", "Registrare la pulizia"),
+    # HACCP Cucina - Pulizia dispensa
+    ("haccp.cleaning.pantry.view", "HACCP Cucina – Pulizia dispensa", "Consultare lo storico"),
+    ("haccp.cleaning.pantry.record", "HACCP Cucina – Pulizia dispensa", "Registrare la pulizia"),
+    # HACCP Cucina - Monitoraggio infestanti
+    ("haccp.pests.view", "HACCP Cucina – Monitoraggio infestanti", "Consultare lo storico"),
+    ("haccp.pests.record", "HACCP Cucina – Monitoraggio infestanti", "Registrare la verifica"),
+    # HACCP Cucina - Pulizia mobili
+    ("haccp.furniture.view", "HACCP Cucina – Pulizia mobili", "Consultare lo storico pulizia mobili cucina"),
+    ("haccp.furniture.record", "HACCP Cucina – Pulizia mobili", "Registrare la pulizia mobili cucina"),
+    ("haccp.furniture.manage", "HACCP Cucina – Pulizia mobili", "Configurare e aggiungere mobili cucina"),
+    # HACCP Bar - Pulizie Bar (settimanali)
+    ("haccp.bar.cleaning.view", "HACCP Bar – Pulizie del Bar", "Consultare stato e storico pulizie bar"),
+    ("haccp.bar.cleaning.record", "HACCP Bar – Pulizie del Bar", "Registrare le pulizie settimanali bar"),
+    # HACCP Bar - Pulizia mobili Bar
+    ("haccp.bar.furniture.view", "HACCP Bar – Pulizia mobili Bar", "Consultare lo storico pulizia mobili bar"),
+    ("haccp.bar.furniture.record", "HACCP Bar – Pulizia mobili Bar", "Registrare la pulizia mobili bar"),
+    ("haccp.bar.furniture.manage", "HACCP Bar – Pulizia mobili Bar", "Configurare e aggiungere mobili bar"),
 ]
 
 def get_db():
@@ -423,13 +430,14 @@ def init_db():
     );
     """)
 
-    # 12. Anagrafica Mobili & Piani di Lavoro (Codici M1, M2, M3...)
+    # 12. Anagrafica Mobili & Piani di Lavoro (Codici M1, M2... Cucina / MB1, MB2... Bar)
     cursor.execute("""
     CREATE TABLE IF NOT EXISTS haccp_mobili (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         sede_id INTEGER NOT NULL,
-        codice TEXT NOT NULL, -- es. M1, M2, M3
+        codice TEXT NOT NULL, -- es. M1, M2, M3 (cucina) / MB1, MB2 (bar)
         nome TEXT NOT NULL,   -- es. Banco Bar, Mobile Acciaio Cucina 1
+        area TEXT NOT NULL DEFAULT 'cucina', -- 'cucina' | 'bar'
         is_active INTEGER DEFAULT 1,
         ordine INTEGER DEFAULT 10,
         created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
@@ -496,6 +504,17 @@ def init_db():
         conn.commit()
     except Exception as e:
         print(f"[Init DB] Colonna temperatura_target già presente o gestita: {e}")
+
+    # Migrazione dinamica colonna area su haccp_mobili (cucina vs bar, protetta da concorrenza multi-worker)
+    try:
+        cursor.execute("PRAGMA table_info(haccp_mobili)")
+        cols_mobili = [r["name"] for r in cursor.fetchall()]
+        if "area" not in cols_mobili:
+            cursor.execute("ALTER TABLE haccp_mobili ADD COLUMN area TEXT NOT NULL DEFAULT 'cucina'")
+        cursor.execute("UPDATE haccp_mobili SET area = 'cucina' WHERE area IS NULL OR TRIM(area) = ''")
+        conn.commit()
+    except Exception as e:
+        print(f"[Init DB] Nota migrazione area haccp_mobili: {e}")
 
     # Tabella tracciamento migrazioni di sistema
     try:
@@ -754,19 +773,41 @@ def seed_default_haccp(cursor):
         ("M4", "Mobile Dispensa & Scorte", 4),
     ]
     for sede_id, mob_list in [(1, mobili_sede1), (2, mobili_sede2)]:
-        cursor.execute("SELECT COUNT(*) as cnt FROM haccp_mobili WHERE sede_id = ?", (sede_id,))
+        cursor.execute("SELECT COUNT(*) as cnt FROM haccp_mobili WHERE sede_id = ? AND COALESCE(area, 'cucina') = 'cucina'", (sede_id,))
         if cursor.fetchone()["cnt"] == 0:
             now_d = datetime.now().strftime("%Y-%m-%d")
             now_t = datetime.now().strftime("%H:%M")
             for cod, nome, ordn in mob_list:
                 cursor.execute("""
-                    INSERT INTO haccp_mobili (sede_id, codice, nome, ordine)
-                    VALUES (?, ?, ?, ?)
+                    INSERT INTO haccp_mobili (sede_id, codice, nome, area, ordine)
+                    VALUES (?, ?, ?, 'cucina', ?)
                 """, (sede_id, cod, nome, ordn))
                 m_id = cursor.lastrowid
                 cursor.execute("""
                     INSERT INTO haccp_pulizia_mobili (sede_id, mobile_id, data_pulizia, ora_pulizia, operatore, note)
                     VALUES (?, ?, ?, ?, 'Amministratore di Sistema', 'Attivazione iniziale e sanificazione mobile')
+                """, (sede_id, m_id, now_d, now_t))
+
+    # Inizializza Mobili BAR di default per ciascun locale se assenti
+    mobili_bar_default = [
+        ("MB1", "Banco Bar Principale & Spina", 1),
+        ("MB2", "Retrobanco & Zona Caffetteria", 2),
+        ("MB3", "Mobile Sottobanco & Lavatazze", 3),
+    ]
+    for sede_id in [1, 2]:
+        cursor.execute("SELECT COUNT(*) as cnt FROM haccp_mobili WHERE sede_id = ? AND area = 'bar'", (sede_id,))
+        if cursor.fetchone()["cnt"] == 0:
+            now_d = datetime.now().strftime("%Y-%m-%d")
+            now_t = datetime.now().strftime("%H:%M")
+            for cod, nome, ordn in mobili_bar_default:
+                cursor.execute("""
+                    INSERT INTO haccp_mobili (sede_id, codice, nome, area, ordine)
+                    VALUES (?, ?, ?, 'bar', ?)
+                """, (sede_id, cod, nome, ordn))
+                m_id = cursor.lastrowid
+                cursor.execute("""
+                    INSERT INTO haccp_pulizia_mobili (sede_id, mobile_id, data_pulizia, ora_pulizia, operatore, note)
+                    VALUES (?, ?, ?, ?, 'Amministratore di Sistema', 'Attivazione iniziale e sanificazione mobile bar')
                 """, (sede_id, m_id, now_d, now_t))
 
     # Inizializza pulizia dispensa di default per ciascun locale se assente
@@ -781,3 +822,26 @@ def seed_default_haccp(cursor):
                 INSERT INTO haccp_pulizie (sede_id, tipo_pulizia, data_esecuzione, ora_esecuzione, operatore, note, prossima_scadenza)
                 VALUES (?, 'dispensa', ?, ?, 'Amministratore di Sistema', 'Attivazione iniziale e pulizia dispensa', ?)
             """, (sede_id, now_d, now_t, next_d))
+
+    # Inizializza Pulizie settimanali BAR di default per ciascun locale se assenti
+    bar_cleaning_types = [
+        "bar_macchina_orzo",
+        "bar_mensole_bicchieri_amari",
+        "bar_frigo_succhi",
+        "bar_vetrina_brioches",
+        "bar_frigo_gelati",
+        "bar_sala_verde",
+        "bar_tavoli_sgabelli_bancone",
+    ]
+    for sede_id in [1, 2]:
+        now_dt = datetime.now()
+        now_d = now_dt.strftime("%Y-%m-%d")
+        now_t = now_dt.strftime("%H:%M")
+        next_d = (now_dt + timedelta(days=7)).strftime("%Y-%m-%d")
+        for b_tipo in bar_cleaning_types:
+            cursor.execute("SELECT COUNT(*) as cnt FROM haccp_pulizie WHERE sede_id = ? AND tipo_pulizia = ?", (sede_id, b_tipo))
+            if cursor.fetchone()["cnt"] == 0:
+                cursor.execute("""
+                    INSERT INTO haccp_pulizie (sede_id, tipo_pulizia, data_esecuzione, ora_esecuzione, operatore, note, prossima_scadenza)
+                    VALUES (?, ?, ?, ?, 'Amministratore di Sistema', 'Attivazione iniziale registro pulizie bar', ?)
+                """, (sede_id, b_tipo, now_d, now_t, next_d))
