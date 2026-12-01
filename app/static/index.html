@@ -825,9 +825,10 @@
                 </div>
                 <h3 class="text-2xl font-black text-slate-900 group-hover:text-amber-700 transition-colors">HACCP Bar</h3>
                 <p class="text-sm text-slate-500 mt-2 leading-relaxed">
-                  Pulizie settimanali attrezzature e sala bar (macchina orzo, mensole bicchieri e amari, frigo succhi, vetrina brioches, frigo gelati, sala verde, tavoli/sgabelli/bancone) e pulizia mobili bar.
+                  Temperature giornaliere frigoriferi e freezer Bar, pulizie settimanali attrezzature e sala bar (macchina orzo, mensole, frigo succhi/gelati, vetrina brioches, sala verde, tavoli/bancone) e pulizia mobili bar.
                 </p>
                 <div class="mt-4 flex flex-wrap gap-1.5">
+                  <span class="text-[11px] font-semibold px-2 py-0.5 rounded-md bg-cyan-50 text-cyan-800 border border-cyan-200/70">❄️ Temperature Frigo Bar</span>
                   <span class="text-[11px] font-semibold px-2 py-0.5 rounded-md bg-amber-50 text-amber-800 border border-amber-200/70">🧽 Pulizie del Bar (7gg)</span>
                   <span class="text-[11px] font-semibold px-2 py-0.5 rounded-md bg-purple-50 text-purple-800 border border-purple-200/70">🗄️ Pulizia Mobili Bar (7gg)</span>
                 </div>
@@ -1053,7 +1054,24 @@
             </div>
           </div>
 
-          <div class="grid grid-cols-1 md:grid-cols-2 gap-5">
+          <div class="grid grid-cols-1 md:grid-cols-3 gap-5">
+            <!-- Card Bar 0: Temperature Frigoriferi Bar -->
+            <div id="haccp-card-bar_temp" onclick="openHaccpFunction('bar_temp')" class="bg-white p-6 rounded-2xl border-2 border-slate-200 hover:border-cyan-500 hover:shadow-xl transition-all cursor-pointer group flex flex-col justify-between active:scale-[0.98]">
+              <div>
+                <div class="w-14 h-14 rounded-2xl bg-cyan-50 text-cyan-600 group-hover:bg-cyan-600 group-hover:text-white flex items-center justify-center transition-all mb-4 text-3xl shadow-xs">
+                  ❄️
+                </div>
+                <h3 class="text-lg font-extrabold text-slate-900 group-hover:text-cyan-700 transition-colors">Temperature Frigo Bar</h3>
+                <p class="text-xs text-slate-500 mt-1.5 leading-relaxed">
+                  Rilevazione giornaliera temperature frigoriferi e freezer Bar: Succhi (+4°), Acqua (+4°), Bibite e Vini (+4°), Vetrina Panini (+4°), Freezer Gelati (-18°), Dolci (+4°).
+                </p>
+              </div>
+              <div class="mt-5 pt-3.5 border-t border-slate-100 flex items-center justify-between text-xs font-bold text-cyan-700">
+                <span>Apri temperature bar</span>
+                <i data-lucide="arrow-right" class="w-4 h-4 transform group-hover:translate-x-1 transition-transform"></i>
+              </div>
+            </div>
+
             <!-- Card Bar 1: Pulizie del Bar (7 attività settimanali) -->
             <div id="haccp-card-bar_cleaning" onclick="openHaccpFunction('bar_cleaning')" class="bg-white p-6 rounded-2xl border-2 border-slate-200 hover:border-amber-500 hover:shadow-xl transition-all cursor-pointer group flex flex-col justify-between active:scale-[0.98]">
               <div>
@@ -2362,6 +2380,129 @@
           </div>
         </div>
 
+        <!-- 2.13 TAB BAR: TEMPERATURE FRIGORIFERI BAR -->
+        <div id="haccp-subview-bar_temp" class="space-y-6 hidden">
+          <div class="flex items-center justify-between bg-white p-3.5 rounded-2xl border border-slate-200 shadow-xs">
+            <button onclick="backToHaccpBarHub()" class="px-4 py-2 rounded-xl text-xs font-bold text-slate-800 bg-slate-100 hover:bg-slate-200 active:bg-slate-300 border border-slate-300 flex items-center space-x-2 transition-all cursor-pointer shadow-xs active:scale-95">
+              <i data-lucide="arrow-left" class="w-4 h-4 text-slate-600"></i>
+              <span>← Torna al Menù Bar</span>
+            </button>
+            <div class="flex items-center space-x-2">
+              <span class="text-xs font-bold text-slate-400 uppercase tracking-wider">HACCP BAR</span>
+              <span class="text-slate-300">•</span>
+              <span class="text-sm font-extrabold text-cyan-700">❄️ Temperature Frigoriferi Bar</span>
+            </div>
+          </div>
+
+          <!-- Avviso tab-specifico per frigoriferi bar scaduti -->
+          <div id="tab-alert-bar_temp" class="hidden"></div>
+
+          <!-- Header Frigoriferi Bar -->
+          <div class="flex flex-wrap items-center justify-between gap-3 bg-white p-4 rounded-2xl border border-slate-200 shadow-xs">
+            <div>
+              <h3 class="text-base font-bold text-slate-900">Controllo Temperature Frigoriferi e Freezer Bar</h3>
+              <p class="text-xs text-slate-500">Registrazione giornaliera conforme HACCP per i frigoriferi del Bar (+4°C positivi / -18°C freezer)</p>
+            </div>
+            <div class="flex items-center space-x-2">
+              <button id="btn-add-bar-fridge" onclick="openNewFridgeModal('bar')" class="px-3.5 py-2 rounded-xl text-xs font-bold text-slate-700 bg-slate-100 hover:bg-slate-200 border border-slate-300 transition-colors hidden flex items-center space-x-1.5 cursor-pointer">
+                <i data-lucide="plus-circle" class="w-4 h-4 text-emerald-600"></i>
+                <span>+ Aggiungi Frigo / Freezer Bar</span>
+              </button>
+            </div>
+          </div>
+
+          <!-- Cards Frigoriferi Bar Attivi con Ultimo Controllo -->
+          <div id="bar-fridges-cards-container" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4"></div>
+
+          <!-- Form Rapido Registra Controllo Temperatura Bar -->
+          <div id="card-record-bar-temp" class="bg-white p-6 rounded-2xl border-2 border-cyan-200 shadow-sm space-y-4">
+            <h4 class="font-bold text-base text-slate-900 flex items-center space-x-2">
+              <i data-lucide="thermometer" class="w-5 h-5 text-cyan-600"></i>
+              <span>Registra Nuovo Controllo Temperatura Bar</span>
+            </h4>
+
+            <form onsubmit="handleRecordTempSubmit(event, 'bar')" class="space-y-4">
+              <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div>
+                  <label class="block text-xs font-bold uppercase text-slate-600 mb-1">Frigorifero / Freezer Bar *</label>
+                  <select id="bar-temp-select-fridge" required onchange="handleFridgeSelectionForTemp(this, 'bar')" class="w-full text-base px-3 py-2.5 rounded-xl border border-slate-300 bg-white"></select>
+                </div>
+
+                <div>
+                  <label class="block text-xs font-bold uppercase text-slate-600 mb-1">Operatore *</label>
+                  <input type="text" id="bar-temp-operatore" required placeholder="Nome operatore" class="w-full text-base px-3 py-2.5 rounded-xl border border-slate-300">
+                </div>
+
+                <div>
+                  <label class="block text-xs font-bold uppercase text-slate-600 mb-1">Temperatura Rilevata (°C) *</label>
+                  <div class="flex items-center space-x-2">
+                    <button type="button" onclick="adjustTempInput(-0.5, 'bar')" class="w-10 h-10 rounded-xl bg-slate-100 hover:bg-slate-200 font-bold text-lg text-slate-700 flex items-center justify-center border border-slate-300 cursor-pointer">-</button>
+                    <input type="number" step="0.1" id="bar-temp-valore" required placeholder="es. 4.0" oninput="evaluateTempConformance('bar')" class="w-full text-center text-lg font-bold py-2 rounded-xl border border-slate-300">
+                    <button type="button" onclick="adjustTempInput(+0.5, 'bar')" class="w-10 h-10 rounded-xl bg-slate-100 hover:bg-slate-200 font-bold text-lg text-slate-700 flex items-center justify-center border border-slate-300 cursor-pointer">+</button>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Grandi Pulsanti Touch per Esito -->
+              <div>
+                <label class="block text-xs font-bold uppercase text-slate-600 mb-2">Esito Verifica HACCP *</label>
+                <div class="grid grid-cols-2 gap-4">
+                  <button type="button" id="bar-btn-esito-c" onclick="setTempEsito('CONFORME', 'bar')"
+                    class="py-4 px-6 rounded-2xl text-lg font-black border-3 border-emerald-500 bg-emerald-50 text-emerald-800 hover:bg-emerald-100 transition-all flex items-center justify-center space-x-2 shadow-xs">
+                    <i data-lucide="check-circle" class="w-6 h-6 text-emerald-600"></i>
+                    <span>C – Conforme</span>
+                  </button>
+
+                  <button type="button" id="bar-btn-esito-nc" onclick="setTempEsito('NON_CONFORME', 'bar')"
+                    class="py-4 px-6 rounded-2xl text-lg font-black border-2 border-slate-300 bg-white text-slate-600 hover:bg-rose-50 hover:text-rose-700 transition-all flex items-center justify-center space-x-2">
+                    <i data-lucide="alert-triangle" class="w-6 h-6 text-rose-500"></i>
+                    <span>NC – Non conforme</span>
+                  </button>
+                </div>
+              </div>
+
+              <!-- Campo Azione Correttiva (visibile con NC) -->
+              <div id="bar-temp-nc-action-box" class="p-4 bg-rose-50 border border-rose-200 rounded-xl space-y-2 hidden">
+                <label class="block text-xs font-bold uppercase text-rose-900">Azione Correttiva Adottata (Obbligatoria con NC) *</label>
+                <textarea id="bar-temp-azione-correttiva" rows="2" placeholder="es. Regolato termostato, controllata guarnizione porta, chiamato tecnico..." class="w-full text-sm p-3 rounded-lg border border-rose-300"></textarea>
+              </div>
+
+              <div class="flex justify-end pt-2">
+                <button type="submit" class="w-full sm:w-auto py-3.5 px-8 rounded-xl text-base font-bold text-white bg-slate-900 hover:bg-slate-800 transition-colors shadow-md cursor-pointer">
+                  Salva Registrazione Controllo Bar
+                </button>
+              </div>
+            </form>
+          </div>
+
+          <!-- Storico Temperature Bar -->
+          <div class="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
+            <div class="p-4 border-b border-slate-100 flex flex-wrap items-center justify-between gap-3 bg-slate-50">
+              <h4 class="font-bold text-sm text-slate-800">Storico Registrazioni Temperature Bar</h4>
+              <div class="flex items-center space-x-2">
+                <select id="bar-temp-history-fridge-filter" onchange="loadTemperatureHistory('bar')" class="text-xs px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white">
+                  <option value="">Tutti i frigoriferi Bar</option>
+                </select>
+              </div>
+            </div>
+            <div class="overflow-x-auto">
+              <table class="w-full text-left text-xs border-collapse">
+                <thead>
+                  <tr class="bg-slate-100/70 text-slate-600 font-semibold uppercase tracking-wider">
+                    <th class="py-2.5 px-4">Data &amp; Ora</th>
+                    <th class="py-2.5 px-4">Frigorifero / Freezer Bar</th>
+                    <th class="py-2.5 px-4 text-center">Temperatura Rilevata</th>
+                    <th class="py-2.5 px-4 text-center">Esito</th>
+                    <th class="py-2.5 px-4">Azione Correttiva</th>
+                    <th class="py-2.5 px-4">Operatore</th>
+                  </tr>
+                </thead>
+                <tbody id="bar-temp-history-table-body" class="divide-y divide-slate-100"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+
       </div>
 
     </main>
@@ -2608,7 +2749,7 @@
             <i data-lucide="plus-circle" class="w-5 h-5"></i>
           </div>
           <div>
-            <h3 class="font-bold text-base text-slate-900">Aggiungi Nuovo Frigorifero o Freezer</h3>
+            <h3 id="modal-new-fridge-title" class="font-bold text-base text-slate-900">Aggiungi Nuovo Frigorifero o Freezer</h3>
             <p class="text-[11px] text-slate-500">Configura nome e temperatura di controllo HACCP</p>
           </div>
         </div>
@@ -2618,6 +2759,7 @@
       </div>
 
       <form onsubmit="handleSaveFridgeSubmit(event)" class="p-5 space-y-4 text-xs">
+        <input type="hidden" id="hfridge-area" value="cucina">
         <div>
           <label class="block font-bold text-slate-800 mb-1">Nome Frigorifero / Cella *</label>
           <input type="text" id="hfridge-name" required placeholder="es. Frigo Verdure Cucina, Cella Carni, Pozzetto..." class="w-full text-sm px-3.5 py-2.5 rounded-xl border border-slate-300 focus:ring-2 focus:ring-emerald-500">
@@ -2872,6 +3014,7 @@
 
       <form onsubmit="handleRenameFridgeSubmit(event)" class="p-5 space-y-4 text-xs">
         <input type="hidden" id="rename-fridge-id">
+        <input type="hidden" id="rename-fridge-area" value="cucina">
         <div>
           <label class="block font-bold text-slate-800 mb-1">Nome Frigorifero / Cella *</label>
           <input type="text" id="rename-fridge-name" required placeholder="es. Cella Carni &amp; Salumi" class="w-full text-base px-3.5 py-2.5 rounded-xl border border-slate-300 focus:ring-2 focus:ring-blue-500">
@@ -3186,6 +3329,6 @@
   </div>
 
   <!-- Scripts (con parametro versione per forzare il refresh della cache browser) -->
-  <script src="/static/js/app.js?v=20261201_haccp_bar_macro_v16"></script>
+  <script src="/static/js/app.js?v=20261201_haccp_bar_temp_v17"></script>
 </body>
 </html>

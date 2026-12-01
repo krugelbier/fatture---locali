@@ -54,6 +54,10 @@ ALL_PERMISSIONS = [
     ("haccp.bar.furniture.view", "HACCP Bar – Pulizia mobili Bar", "Consultare lo storico pulizia mobili bar"),
     ("haccp.bar.furniture.record", "HACCP Bar – Pulizia mobili Bar", "Registrare la pulizia mobili bar"),
     ("haccp.bar.furniture.manage", "HACCP Bar – Pulizia mobili Bar", "Configurare e aggiungere mobili bar"),
+    # HACCP Bar - Temperature Frigoriferi Bar
+    ("haccp.bar.temp.view", "HACCP Bar – Temperature Frigo Bar", "Consultare lo storico temperature bar"),
+    ("haccp.bar.temp.record", "HACCP Bar – Temperature Frigo Bar", "Registrare i controlli temperature bar"),
+    ("haccp.bar.temp.manage", "HACCP Bar – Temperature Frigo Bar", "Gestire e configurare i frigoriferi bar"),
 ]
 
 def get_db():
@@ -289,6 +293,7 @@ def init_db():
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         sede_id INTEGER NOT NULL,
         nome TEXT NOT NULL,
+        area TEXT NOT NULL DEFAULT 'cucina', -- 'cucina' | 'bar'
         temperatura_target REAL DEFAULT 4.0,
         temperatura_min REAL DEFAULT 0.0,
         temperatura_max REAL DEFAULT 4.0,
@@ -501,9 +506,12 @@ def init_db():
         cols_frigoriferi = [r["name"] for r in cursor.fetchall()]
         if "temperatura_target" not in cols_frigoriferi:
             cursor.execute("ALTER TABLE haccp_frigoriferi ADD COLUMN temperatura_target REAL DEFAULT 4.0")
+        if "area" not in cols_frigoriferi:
+            cursor.execute("ALTER TABLE haccp_frigoriferi ADD COLUMN area TEXT NOT NULL DEFAULT 'cucina'")
+        cursor.execute("UPDATE haccp_frigoriferi SET area = 'cucina' WHERE area IS NULL OR TRIM(area) = ''")
         conn.commit()
     except Exception as e:
-        print(f"[Init DB] Colonna temperatura_target già presente o gestita: {e}")
+        print(f"[Init DB] Colonna temperatura_target/area già presente o gestita: {e}")
 
     # Migrazione dinamica colonna area su haccp_mobili (cucina vs bar, protetta da concorrenza multi-worker)
     try:
@@ -701,9 +709,9 @@ def seed_default_haccp(cursor):
     cursor.execute("INSERT OR IGNORE INTO haccp_lotti_contatore (sede_id, ultimo_progressivo, prefisso) VALUES (1, 0, 'LAV')")
     cursor.execute("INSERT OR IGNORE INTO haccp_lotti_contatore (sede_id, ultimo_progressivo, prefisso) VALUES (2, 0, 'PER')")
 
-    # Inizializza Frigoriferi di default per entrambe le sedi se assenti
+    # Inizializza Frigoriferi CUCINA di default per entrambe le sedi se assenti
     for sede_id in [1, 2]:
-        cursor.execute("SELECT COUNT(*) as cnt FROM haccp_frigoriferi WHERE sede_id = ?", (sede_id,))
+        cursor.execute("SELECT COUNT(*) as cnt FROM haccp_frigoriferi WHERE sede_id = ? AND COALESCE(area, 'cucina') = 'cucina'", (sede_id,))
         if cursor.fetchone()["cnt"] == 0:
             frigos = [
                 ("Frigo 1 - Carni e Cucina", 4.0, 0.0, 4.0, 1),
@@ -714,9 +722,36 @@ def seed_default_haccp(cursor):
             ]
             for nome, ttarget, tmin, tmax, ordn in frigos:
                 cursor.execute("""
-                INSERT INTO haccp_frigoriferi (sede_id, nome, temperatura_target, temperatura_min, temperatura_max, ordine)
-                VALUES (?, ?, ?, ?, ?, ?)
+                INSERT INTO haccp_frigoriferi (sede_id, nome, area, temperatura_target, temperatura_min, temperatura_max, ordine)
+                VALUES (?, ?, 'cucina', ?, ?, ?, ?)
                 """, (sede_id, nome, ttarget, tmin, tmax, ordn))
+
+    # Inizializza Frigoriferi BAR di default per entrambe le sedi se assenti
+    frigos_bar_default = [
+        ("Frigo Succhi", 4.0, 0.0, 4.0, 1),
+        ("Frigo Acqua", 4.0, 0.0, 4.0, 2),
+        ("Frigo Bibite e Vini", 4.0, 0.0, 4.0, 3),
+        ("Frigo Vetrina Panini", 4.0, 0.0, 4.0, 4),
+        ("Freezer Gelati", -18.0, -24.0, -18.0, 5),
+        ("Frigorifero Dolci", 4.0, 0.0, 4.0, 6),
+    ]
+    for sede_id in [1, 2]:
+        cursor.execute("SELECT COUNT(*) as cnt FROM haccp_frigoriferi WHERE sede_id = ? AND area = 'bar'", (sede_id,))
+        if cursor.fetchone()["cnt"] == 0:
+            now_d = datetime.now().strftime("%Y-%m-%d")
+            now_t = datetime.now().strftime("%H:%M")
+            for nome, ttarget, tmin, tmax, ordn in frigos_bar_default:
+                cursor.execute("""
+                INSERT INTO haccp_frigoriferi (sede_id, nome, area, temperatura_target, temperatura_min, temperatura_max, ordine)
+                VALUES (?, ?, 'bar', ?, ?, ?, ?)
+                """, (sede_id, nome, ttarget, tmin, tmax, ordn))
+                f_id = cursor.lastrowid
+                cursor.execute("""
+                INSERT INTO haccp_temperature (
+                    sede_id, frigorifero_id, data_controllo, ora_controllo,
+                    temperatura, operatore, esito, azione_correttiva
+                ) VALUES (?, ?, ?, ?, ?, 'Amministratore di Sistema', 'CONFORME', NULL)
+                """, (sede_id, f_id, now_d, now_t, ttarget))
 
     # Inizializza Friggitrice 1 e Friggitrice 2 per ciascun locale se assenti
     for sede_id in [1, 2]:

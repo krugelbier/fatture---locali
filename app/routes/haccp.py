@@ -446,12 +446,20 @@ def mark_lot_consumed(lot_id: int, user: dict = Depends(get_current_user)):
 
 
 # ========================================================
-# 2. HACCP - TEMPERATURE FRIGORIFERI (MODIFICA NOME & TEMPERATURA MANTENENDO ID)
+# 2. HACCP - TEMPERATURE FRIGORIFERI (CUCINA & BAR - MODIFICA NOME & TEMPERATURA MANTENENDO ID)
 # ========================================================
+def _normalize_temp_area(area: Optional[str]) -> str:
+    a = (area or "cucina").strip().lower()
+    return "bar" if a == "bar" else "cucina"
+
+def _temp_perm(area: str, action: str) -> str:
+    return f"haccp.bar.temp.{action}" if area == "bar" else f"haccp.temp.{action}"
+
 class FridgeCreate(BaseModel):
     sede_id: int
     nome: Optional[str] = None
     nome_frigorifero: Optional[str] = None
+    area: Optional[str] = "cucina" # 'cucina' | 'bar'
     temperatura_target: Optional[float] = None
     temperatura_min: Optional[float] = None
     temperatura_minima: Optional[float] = None
@@ -482,22 +490,25 @@ class TempRecordCreate(BaseModel):
 @router.get("/temperature/fridges")
 def list_fridges(
     sede_id: int = Query(...),
+    area: str = Query("cucina"),
     include_inactive: bool = False,
     user: dict = Depends(get_current_user)
 ):
-    if not (user_has_permission(user, sede_id, "haccp.temp.view") or user_has_permission(user, sede_id, "haccp.temp.record")):
-        raise HTTPException(status_code=403, detail="Permesso non accordato per visualizzare i frigoriferi.")
+    norm_area = _normalize_temp_area(area)
+    if not (user_has_permission(user, sede_id, _temp_perm(norm_area, "view")) or user_has_permission(user, sede_id, _temp_perm(norm_area, "record"))):
+        raise HTTPException(status_code=403, detail=f"Permesso non accordato per visualizzare i frigoriferi ({norm_area}).")
 
     conn = get_db()
     cursor = conn.cursor()
-    q = "SELECT * FROM haccp_frigoriferi WHERE sede_id = ?"
+    q = "SELECT * FROM haccp_frigoriferi WHERE sede_id = ? AND COALESCE(area, 'cucina') = ?"
     if not include_inactive:
         q += " AND is_active = 1"
     q += " ORDER BY ordine ASC, nome ASC"
-    cursor.execute(q, (sede_id,))
+    cursor.execute(q, (sede_id, norm_area))
     fridges = []
     for r in cursor.fetchall():
         f = dict(r)
+        f["area"] = f.get("area") or "cucina"
         f["nome_frigorifero"] = f["nome"]
         
         t_target = f.get("temperatura_target")
@@ -542,11 +553,12 @@ def list_fridges(
 
         fridges.append(f)
     conn.close()
-    return {"fridges": fridges, "count": len(fridges)}
+    return {"fridges": fridges, "area": norm_area, "count": len(fridges)}
 
 @router.post("/temperature/fridges")
 def add_fridge(req: FridgeCreate, user: dict = Depends(get_current_user)):
-    verify_sede_permission(user, req.sede_id, "haccp.temp.manage")
+    norm_area = _normalize_temp_area(req.area)
+    verify_sede_permission(user, req.sede_id, _temp_perm(norm_area, "manage"))
     f_name = (req.nome_frigorifero or req.nome or "Frigo").strip()
     
     t_target = req.temperatura_target
@@ -567,13 +579,13 @@ def add_fridge(req: FridgeCreate, user: dict = Depends(get_current_user)):
     conn = get_db()
     cursor = conn.cursor()
     cursor.execute("""
-        INSERT INTO haccp_frigoriferi (sede_id, nome, temperatura_target, temperatura_min, temperatura_max)
-        VALUES (?, ?, ?, ?, ?)
-    """, (req.sede_id, f_name, t_target, t_min, t_max))
+        INSERT INTO haccp_frigoriferi (sede_id, nome, area, temperatura_target, temperatura_min, temperatura_max)
+        VALUES (?, ?, ?, ?, ?, ?)
+    """, (req.sede_id, f_name, norm_area, t_target, t_min, t_max))
     f_id = cursor.lastrowid
     conn.commit()
     conn.close()
-    return {"success": True, "id": f_id, "message": f"Frigorifero '{f_name}' aggiunto con temperatura di controllo a {t_target}°C."}
+    return {"success": True, "id": f_id, "area": norm_area, "message": f"Frigorifero '{f_name}' aggiunto con temperatura di controllo a {t_target}°C."}
 
 @router.put("/temperature/fridges/{fridge_id}")
 def update_fridge(fridge_id: int, req: FridgeUpdate, user: dict = Depends(get_current_user)):
@@ -585,7 +597,8 @@ def update_fridge(fridge_id: int, req: FridgeUpdate, user: dict = Depends(get_cu
         conn.close()
         raise HTTPException(status_code=404, detail="Frigorifero non trovato.")
     current = dict(row)
-    verify_sede_permission(user, current["sede_id"], "haccp.temp.manage")
+    norm_area = _normalize_temp_area(current.get("area"))
+    verify_sede_permission(user, current["sede_id"], _temp_perm(norm_area, "manage"))
 
     new_name = (req.nome_frigorifero or req.nome or current["nome"]).strip()
     new_target = req.temperatura_target if req.temperatura_target is not None else current.get("temperatura_target")
@@ -615,6 +628,7 @@ def update_fridge(fridge_id: int, req: FridgeUpdate, user: dict = Depends(get_cu
         "success": True,
         "id": fridge_id,
         "fridge_id": fridge_id,
+        "area": norm_area,
         "nome": new_name,
         "temperatura_target": new_target,
         "temperatura_min": new_tmin,
@@ -624,12 +638,23 @@ def update_fridge(fridge_id: int, req: FridgeUpdate, user: dict = Depends(get_cu
 
 @router.post("/temperature/record")
 def record_temperature(req: TempRecordCreate, user: dict = Depends(get_current_user)):
-    verify_sede_permission(user, req.sede_id, "haccp.temp.record")
+    conn = get_db()
+    cursor = conn.cursor()
+    cursor.execute("SELECT sede_id, area FROM haccp_frigoriferi WHERE id = ?", (req.frigorifero_id,))
+    fr_row = cursor.fetchone()
+    if not fr_row:
+        conn.close()
+        raise HTTPException(status_code=404, detail="Frigorifero non trovato.")
+    norm_area = _normalize_temp_area(fr_row["area"])
+    verify_sede_permission(user, req.sede_id, _temp_perm(norm_area, "record"))
+
     esito_clean = req.esito.upper().strip()
     if esito_clean not in ("CONFORME", "NON_CONFORME"):
+        conn.close()
         raise HTTPException(status_code=400, detail="Esito non valido. Utilizzare CONFORME o NON_CONFORME.")
 
     if esito_clean == "NON_CONFORME" and not req.azione_correttiva:
+        conn.close()
         raise HTTPException(
             status_code=400,
             detail="In caso di Non Conformità (NC) è obbligatorio specificare l'azione correttiva intrapresa."
@@ -639,8 +664,6 @@ def record_temperature(req: TempRecordCreate, user: dict = Depends(get_current_u
     d_ctrl = req.data_controllo or now.strftime("%Y-%m-%d")
     o_ctrl = req.ora_controllo or now.strftime("%H:%M")
 
-    conn = get_db()
-    cursor = conn.cursor()
     cursor.execute("""
         INSERT INTO haccp_temperature (
             sede_id, frigorifero_id, data_controllo, ora_controllo,
@@ -663,22 +686,26 @@ def record_temperature(req: TempRecordCreate, user: dict = Depends(get_current_u
 @router.get("/temperature/history")
 def get_temperature_history(
     sede_id: int = Query(...),
+    area: str = Query("cucina"),
     frigorifero_id: Optional[int] = None,
     date_from: Optional[str] = None,
     date_to: Optional[str] = None,
     user: dict = Depends(get_current_user)
 ):
-    verify_sede_permission(user, sede_id, "haccp.temp.view")
+    norm_area = _normalize_temp_area(area)
+    if not (user_has_permission(user, sede_id, _temp_perm(norm_area, "view")) or user_has_permission(user, sede_id, _temp_perm(norm_area, "record"))):
+        raise HTTPException(status_code=403, detail=f"Permesso non accordato per consultare lo storico temperature ({norm_area}).")
     conn = get_db()
     cursor = conn.cursor()
     query = """
         SELECT t.*, f.nome as frigorifero_nome, f.nome as nome_frigorifero,
+               COALESCE(f.area, 'cucina') as area,
                (t.data_controllo || ' ' || t.ora_controllo) as data_ora
         FROM haccp_temperature t
         JOIN haccp_frigoriferi f ON t.frigorifero_id = f.id
-        WHERE t.sede_id = ?
+        WHERE t.sede_id = ? AND COALESCE(f.area, 'cucina') = ?
     """
-    params: List[Any] = [sede_id]
+    params: List[Any] = [sede_id, norm_area]
     if frigorifero_id:
         query += " AND t.frigorifero_id = ?"
         params.append(frigorifero_id)
@@ -693,7 +720,7 @@ def get_temperature_history(
     cursor.execute(query, params)
     history = [dict(r) for r in cursor.fetchall()]
     conn.close()
-    return {"records": history, "history": history, "count": len(history)}
+    return {"records": history, "history": history, "area": norm_area, "count": len(history)}
 
 # ========================================================
 # 3. HACCP - CAMBIO OLIO FRIGGITRICI
@@ -1812,9 +1839,9 @@ def get_haccp_alerts(
                     "messaggio": f"Pulizia cappa: scaduta da {txt_scad} (Ultima: {last_dt.strftime('%d/%m/%Y %H:%M')})"
                 })
 
-    # 2. Controllo Frigoriferi (scaduto dopo più di 24 ore, per ogni frigorifero attivo)
+    # 2. Controllo Frigoriferi CUCINA (scaduto dopo più di 24 ore, per ogni frigorifero cucina attivo)
     if user_has_permission(user, sede_id, "haccp.temp.view") or user_has_permission(user, sede_id, "haccp.temp.record"):
-        cursor.execute("SELECT id, nome FROM haccp_frigoriferi WHERE sede_id = ? AND is_active = 1", (sede_id,))
+        cursor.execute("SELECT id, nome FROM haccp_frigoriferi WHERE sede_id = ? AND is_active = 1 AND COALESCE(area, 'cucina') = 'cucina'", (sede_id,))
         for fr in cursor.fetchall():
             cursor.execute("""
                 SELECT data_controllo, ora_controllo, temperatura, esito
@@ -2215,6 +2242,59 @@ def get_haccp_alerts(
                         "scadenza": deadline.strftime("%Y-%m-%d %H:%M"),
                         "overdue_text": f"Scaduta da {txt_scad}",
                         "messaggio": f"Mobile Bar '{mb['codice']} - {mb['nome']}': pulizia scaduta da {txt_scad} (Ultima: {last_dt.strftime('%d/%m/%Y')})"
+                    })
+
+    # 10. HACCP BAR - Controllo Temperature Frigoriferi Bar (scaduto dopo più di 24 ore)
+    if user_has_permission(user, sede_id, "haccp.bar.temp.view") or user_has_permission(user, sede_id, "haccp.bar.temp.record"):
+        cursor.execute("SELECT id, nome FROM haccp_frigoriferi WHERE sede_id = ? AND is_active = 1 AND area = 'bar'", (sede_id,))
+        for fr in cursor.fetchall():
+            cursor.execute("""
+                SELECT data_controllo, ora_controllo, temperatura, esito
+                FROM haccp_temperature
+                WHERE frigorifero_id = ?
+                ORDER BY data_controllo DESC, ora_controllo DESC, id DESC
+                LIMIT 1
+            """, (fr["id"],))
+            t_row = cursor.fetchone()
+            if not t_row:
+                alerts.append({
+                    "id": f"alert-bar-fridge-{fr['id']}-never",
+                    "tipo": "bar_temp",
+                    "tab": "bar_temp",
+                    "area": "bar",
+                    "titolo": "Controllo temperatura frigorifero Bar",
+                    "target_id": fr["id"],
+                    "nome_attrezzatura": f"Bar – {fr['nome']}",
+                    "is_first_time": True,
+                    "ultima_registrazione": None,
+                    "scadenza": None,
+                    "overdue_text": "Prima registrazione da effettuare",
+                    "messaggio": f"Frigorifero Bar '{fr['nome']}': Prima registrazione da effettuare"
+                })
+            else:
+                last_dt_str = f"{t_row['data_controllo']} {t_row['ora_controllo']}"
+                try:
+                    last_dt = datetime.strptime(last_dt_str, "%Y-%m-%d %H:%M")
+                except ValueError:
+                    last_dt = datetime.strptime(last_dt_str[:16], "%Y-%m-%d %H:%M")
+
+                deadline = last_dt + timedelta(hours=24)
+                if now > deadline:
+                    delta_scad = now - deadline
+                    txt_scad = HaccpService.format_time_elapsed(delta_scad)
+                    alerts.append({
+                        "id": f"alert-bar-fridge-{fr['id']}-overdue",
+                        "tipo": "bar_temp",
+                        "tab": "bar_temp",
+                        "area": "bar",
+                        "titolo": "Controllo temperatura frigorifero Bar",
+                        "target_id": fr["id"],
+                        "nome_attrezzatura": f"Bar – {fr['nome']}",
+                        "is_first_time": False,
+                        "ultima_registrazione": last_dt_str,
+                        "scadenza": deadline.strftime("%Y-%m-%d %H:%M"),
+                        "overdue_text": f"Scaduto da {txt_scad}",
+                        "messaggio": f"Frigorifero Bar '{fr['nome']}': controllo temperatura scaduto da {txt_scad} (Ultimo: {last_dt.strftime('%d/%m %H:%M')})"
                     })
 
     # Assicura che ogni alert abbia il campo 'area' ('cucina' di default)
