@@ -518,7 +518,7 @@ const KITCHEN_HACCP_PERMS = [
 ];
 
 const BAR_HACCP_PERMS = [
-  'haccp.bar.cleaning.view', 'haccp.bar.cleaning.record',
+  'haccp.bar.cleaning.view', 'haccp.bar.cleaning.record', 'haccp.bar.cleaning.manage',
   'haccp.bar.furniture.view', 'haccp.bar.furniture.record', 'haccp.bar.furniture.manage',
   'haccp.bar.temp.view', 'haccp.bar.temp.record', 'haccp.bar.temp.manage'
 ];
@@ -641,7 +641,7 @@ function updateHaccpHubCardPermissions() {
 function updateHaccpBarHubCardPermissions() {
   const permMap = {
     'haccp-card-bar_temp': ['haccp.bar.temp.view', 'haccp.bar.temp.record', 'haccp.bar.temp.manage'],
-    'haccp-card-bar_cleaning': ['haccp.bar.cleaning.view', 'haccp.bar.cleaning.record'],
+    'haccp-card-bar_cleaning': ['haccp.bar.cleaning.view', 'haccp.bar.cleaning.record', 'haccp.bar.cleaning.manage'],
     'haccp-card-bar_furniture': ['haccp.bar.furniture.view', 'haccp.bar.furniture.record', 'haccp.bar.furniture.manage'],
   };
   Object.keys(permMap).forEach(cardId => {
@@ -3961,14 +3961,31 @@ function renderAndPrintFurnitureLabels(items, areaTag = 'HACCP') {
 }
 
 // ==========================================
-// 8.6 HACCP BAR: PULIZIE SETTIMANALI DEL BAR (7 ATTIVITÀ - SCADENZA 7 GIORNI)
+// 8.6 HACCP BAR: PULIZIE DEL BAR (SOTTOSEZIONI PERSONALIZZABILI PER LOCALE)
 // ==========================================
 let cachedBarCleaningItems = [];
 
+function _formatBarTaskCadenceLabel(days) {
+  const d = parseInt(days, 10) || 7;
+  if (d === 1) return 'Pulizia giornaliera (1g)';
+  if (d === 7) return 'Pulizia settimanale (7gg)';
+  if (d === 30) return 'Pulizia mensile (30gg)';
+  return `Pulizia ogni ${d} giorni`;
+}
+
 async function loadHaccpBarCleaning() {
+  const canRecord = userHasPermission('haccp.bar.cleaning.record');
+  const canManage = userHasPermission('haccp.bar.cleaning.manage');
+
+  const btnAdd = document.getElementById('btn-add-bar-cleaning-task');
+  if (btnAdd) {
+    if (canManage) btnAdd.classList.remove('hidden');
+    else btnAdd.classList.add('hidden');
+  }
+
   const recordCard = document.getElementById('card-record-bar-cleaning');
   if (recordCard) {
-    if (userHasPermission('haccp.bar.cleaning.record')) recordCard.classList.remove('hidden');
+    if (canRecord) recordCard.classList.remove('hidden');
     else recordCard.classList.add('hidden');
   }
 
@@ -3983,7 +4000,7 @@ async function loadHaccpBarCleaning() {
 
   try {
     const res = await authFetch(`/api/haccp/bar/cleaning/overview?sede_id=${activeVenueId}`);
-    if (!res.ok) throw new Error('Impossibile caricare le pulizie settimanali del Bar.');
+    if (!res.ok) throw new Error('Impossibile caricare le pulizie del Bar.');
     const data = await res.json();
     cachedBarCleaningItems = data.items || [];
 
@@ -3992,66 +4009,106 @@ async function loadHaccpBarCleaning() {
     const filterEl = document.getElementById('bar-cleaning-history-filter');
 
     if (container) {
-      container.innerHTML = cachedBarCleaningItems.map(item => {
-        const isOverdue = item.is_scaduto;
-        const statusBadge = isOverdue
-          ? `<span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-black bg-rose-100 text-rose-800 border border-rose-300 animate-pulse">
-              <i data-lucide="alert-triangle" class="w-3.5 h-3.5"></i>
-              <span>${escapeHtml(item.overdue_text || 'Scaduta: da pulire')}</span>
-             </span>`
-          : `<span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-bold bg-emerald-100 text-emerald-800 border border-emerald-300">
-              <i data-lucide="check-circle" class="w-3.5 h-3.5"></i>
-              <span>Pulito • Scade il ${item.prossima_scadenza_label}</span>
-             </span>`;
-
-        const lastDateStr = item.ultima_data ? formatDisplayDateTime(item.ultima_data) : 'Nessuna registrazione';
-        const lastOpStr = item.ultimo_operatore ? escapeHtml(item.ultimo_operatore) : '--';
-
-        return `
-          <div class="bg-white rounded-2xl border-2 ${isOverdue ? 'border-rose-400 shadow-md bg-rose-50/20' : 'border-slate-200'} p-5 flex flex-col justify-between hover:shadow-lg transition-all space-y-4">
-            <div>
-              <div class="flex items-start space-x-3">
-                <div class="w-11 h-11 rounded-xl bg-amber-50 text-amber-700 border border-amber-200 flex items-center justify-center text-2xl flex-shrink-0 shadow-xs">
-                  ${item.icon || '🧽'}
-                </div>
-                <div class="min-w-0">
-                  <h4 class="font-extrabold text-slate-900 text-base leading-tight">${escapeHtml(item.nome)}</h4>
-                  <span class="text-[11px] text-amber-700 font-semibold">Pulizia settimanale (7gg)</span>
-                </div>
-              </div>
-
-              <div class="mt-3">
-                ${statusBadge}
-              </div>
-
-              <div class="mt-3.5 p-3 rounded-xl bg-slate-50 border border-slate-100 text-xs space-y-1">
-                <div class="flex justify-between text-slate-600">
-                  <span>Ultima pulizia:</span>
-                  <strong class="font-mono text-slate-800">${lastDateStr}</strong>
-                </div>
-                <div class="flex justify-between text-slate-600">
-                  <span>Operatore:</span>
-                  <strong class="text-slate-800 truncate max-w-[150px]">${lastOpStr}</strong>
-                </div>
-                ${item.ultime_note ? `
-                  <div class="text-[11px] text-slate-500 italic pt-1 border-t border-slate-200/60 truncate" title="${escapeHtml(item.ultime_note)}">
-                    "${escapeHtml(item.ultime_note)}"
-                  </div>
-                ` : ''}
-              </div>
-            </div>
-
-            ${userHasPermission('haccp.bar.cleaning.record') ? `
-              <div class="pt-2 border-t border-slate-100">
-                <button type="button" onclick="quickSelectBarCleaningTask('${escapeHtml(item.key)}')" class="w-full py-2.5 px-3 rounded-xl text-xs font-bold text-white bg-amber-600 hover:bg-amber-700 shadow-xs flex items-center justify-center space-x-1.5 transition-all cursor-pointer active:scale-95">
-                  <i data-lucide="sparkles" class="w-3.5 h-3.5"></i>
-                  <span>Registra Pulizia</span>
-                </button>
-              </div>
+      if (cachedBarCleaningItems.length === 0) {
+        container.innerHTML = `
+          <div class="col-span-full bg-white rounded-2xl border-2 border-dashed border-slate-300 p-8 text-center space-y-3">
+            <div class="text-4xl">🧽</div>
+            <h4 class="font-bold text-slate-800 text-base">Nessuna sottosezione di pulizia Bar configurata</h4>
+            <p class="text-xs text-slate-500">Aggiungi le attività o zone del Bar da monitorare e sanificare periodicamente.</p>
+            ${canManage ? `
+              <button type="button" onclick="openBarCleaningTaskModal()" class="inline-flex items-center space-x-1.5 px-4 py-2.5 rounded-xl text-xs font-black btn-brand-gold cursor-pointer">
+                <i data-lucide="plus" class="w-4 h-4"></i>
+                <span>Aggiungi Prima Sottosezione</span>
+              </button>
             ` : ''}
           </div>
         `;
-      }).join('');
+      } else {
+        container.innerHTML = cachedBarCleaningItems.map(item => {
+          const isOverdue = item.is_scaduto;
+          const statusBadge = isOverdue
+            ? `<span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-black bg-rose-100 text-rose-800 border border-rose-300 animate-pulse">
+                <i data-lucide="alert-triangle" class="w-3.5 h-3.5"></i>
+                <span>${escapeHtml(item.overdue_text || 'Scaduta: da pulire')}</span>
+               </span>`
+            : `<span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-bold bg-emerald-100 text-emerald-800 border border-emerald-300">
+                <i data-lucide="check-circle" class="w-3.5 h-3.5"></i>
+                <span>Pulito • Scade il ${item.prossima_scadenza_label}</span>
+               </span>`;
+
+          const lastDateStr = item.ultima_data ? formatDisplayDateTime(item.ultima_data) : 'Nessuna registrazione';
+          const lastOpStr = item.ultimo_operatore ? escapeHtml(item.ultimo_operatore) : '--';
+          const cadenceLabel = _formatBarTaskCadenceLabel(item.cadenza_giorni);
+
+          return `
+            <div class="bg-white rounded-2xl border-2 ${isOverdue ? 'border-rose-400 shadow-md bg-rose-50/20' : 'border-slate-200'} p-5 flex flex-col justify-between hover:shadow-lg transition-all space-y-4">
+              <div>
+                <div class="flex items-start justify-between gap-2">
+                  <div class="flex items-start space-x-3 min-w-0">
+                    <div class="w-11 h-11 rounded-xl bg-amber-50 text-amber-700 border border-amber-200 flex items-center justify-center text-2xl flex-shrink-0 shadow-xs">
+                      ${item.icon || '🧽'}
+                    </div>
+                    <div class="min-w-0">
+                      <h4 class="font-extrabold text-slate-900 text-base leading-tight break-words">${escapeHtml(item.nome)}</h4>
+                      <span class="text-[11px] text-amber-700 font-semibold">${cadenceLabel}</span>
+                    </div>
+                  </div>
+                  ${canManage ? `
+                    <div class="flex items-center space-x-1 flex-shrink-0">
+                      <button type="button" onclick="openBarCleaningTaskModal(${item.id})" class="p-1.5 rounded-lg text-slate-400 hover:text-amber-700 hover:bg-amber-50 border border-transparent hover:border-amber-200 transition-colors cursor-pointer" title="Modifica sottosezione">
+                        <i data-lucide="pencil" class="w-3.5 h-3.5"></i>
+                      </button>
+                      <button type="button" onclick="deleteBarCleaningTask(${item.id})" class="p-1.5 rounded-lg text-slate-400 hover:text-rose-700 hover:bg-rose-50 border border-transparent hover:border-rose-200 transition-colors cursor-pointer" title="Elimina sottosezione">
+                        <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+                      </button>
+                    </div>
+                  ` : ''}
+                </div>
+
+                ${item.descrizione ? `
+                  <p class="mt-2 text-[11px] text-slate-500 leading-relaxed line-clamp-2" title="${escapeHtml(item.descrizione)}">
+                    ${escapeHtml(item.descrizione)}
+                  </p>
+                ` : ''}
+
+                <div class="mt-3">
+                  ${statusBadge}
+                </div>
+
+                <div class="mt-3.5 p-3 rounded-xl bg-slate-50 border border-slate-100 text-xs space-y-1">
+                  <div class="flex justify-between text-slate-600">
+                    <span>Ultima pulizia:</span>
+                    <strong class="font-mono text-slate-800">${lastDateStr}</strong>
+                  </div>
+                  <div class="flex justify-between text-slate-600">
+                    <span>Operatore:</span>
+                    <strong class="text-slate-800 truncate max-w-[150px]">${lastOpStr}</strong>
+                  </div>
+                  ${item.ultime_note ? `
+                    <div class="text-[11px] text-slate-500 italic pt-1 border-t border-slate-200/60 truncate" title="${escapeHtml(item.ultime_note)}">
+                      "${escapeHtml(item.ultime_note)}"
+                    </div>
+                  ` : ''}
+                </div>
+              </div>
+
+              ${canRecord ? `
+                <div class="pt-2 border-t border-slate-100">
+                  <button type="button" onclick="quickSelectBarCleaningTask('${escapeHtml(item.key)}')" class="w-full py-2.5 px-3 rounded-xl text-xs font-bold text-white bg-amber-600 hover:bg-amber-700 shadow-xs flex items-center justify-center space-x-1.5 transition-all cursor-pointer active:scale-95">
+                    <i data-lucide="sparkles" class="w-3.5 h-3.5"></i>
+                    <span>Registra Pulizia</span>
+                  </button>
+                </div>
+              ` : ''}
+            </div>
+          `;
+        }).join('');
+      }
+    }
+
+    if (recordCard) {
+      if (canRecord && cachedBarCleaningItems.length > 0) recordCard.classList.remove('hidden');
+      else recordCard.classList.add('hidden');
     }
 
     if (selectEl) {
@@ -4070,7 +4127,9 @@ async function loadHaccpBarCleaning() {
         <option value="">Tutte le attività Bar (${cachedBarCleaningItems.length})</option>
         ${cachedBarCleaningItems.map(item => `<option value="${escapeHtml(item.key)}">${item.icon || '🧽'} ${escapeHtml(item.nome)}</option>`).join('')}
       `;
-      if (prevFilter) filterEl.value = prevFilter;
+      if (prevFilter && cachedBarCleaningItems.some(i => i.key === prevFilter)) {
+        filterEl.value = prevFilter;
+      }
     }
 
     await loadBarCleaningHistory();
@@ -4079,6 +4138,128 @@ async function loadHaccpBarCleaning() {
   } catch (err) {
     console.error('Errore caricamento pulizie Bar:', err);
     showToast(err.message || 'Errore nel caricamento pulizie Bar.', 'error');
+  }
+}
+
+function selectBarTaskIcon(emoji) {
+  const input = document.getElementById('bar-task-icon');
+  if (input) input.value = emoji;
+  document.querySelectorAll('#bar-task-icon-picker .bar-icon-pill').forEach(btn => {
+    const isMatch = btn.textContent.trim() === emoji;
+    btn.classList.toggle('ring-2', isMatch);
+    btn.classList.toggle('ring-amber-400', isMatch);
+    btn.classList.toggle('bg-amber-50', isMatch);
+  });
+}
+
+function setBarTaskCadence(days) {
+  const input = document.getElementById('bar-task-cadenza');
+  if (input) input.value = String(days);
+}
+
+function openBarCleaningTaskModal(taskId = null) {
+  const titleEl = document.getElementById('modal-bar-task-title');
+  const idEl = document.getElementById('bar-task-edit-id');
+  const nomeEl = document.getElementById('bar-task-nome');
+  const iconEl = document.getElementById('bar-task-icon');
+  const cadEl = document.getElementById('bar-task-cadenza');
+  const descEl = document.getElementById('bar-task-descrizione');
+
+  if (taskId) {
+    const existing = cachedBarCleaningItems.find(i => Number(i.id) === Number(taskId));
+    if (!existing) {
+      showToast('Attività non trovata.', 'error');
+      return;
+    }
+    if (titleEl) titleEl.textContent = 'Modifica Sottosezione Pulizia';
+    if (idEl) idEl.value = String(existing.id);
+    if (nomeEl) nomeEl.value = existing.nome || '';
+    selectBarTaskIcon(existing.icon || '🧽');
+    if (cadEl) cadEl.value = String(existing.cadenza_giorni || 7);
+    if (descEl) descEl.value = existing.descrizione || '';
+  } else {
+    if (titleEl) titleEl.textContent = 'Aggiungi Sottosezione Pulizia';
+    if (idEl) idEl.value = '';
+    if (nomeEl) nomeEl.value = '';
+    selectBarTaskIcon('🧽');
+    if (cadEl) cadEl.value = '7';
+    if (descEl) descEl.value = '';
+  }
+
+  openModal('modal-bar-cleaning-task');
+  setTimeout(() => {
+    if (nomeEl) nomeEl.focus();
+  }, 80);
+}
+
+async function handleSaveBarCleaningTask(event) {
+  event.preventDefault();
+  const editId = (document.getElementById('bar-task-edit-id')?.value || '').trim();
+  const nome = (document.getElementById('bar-task-nome')?.value || '').trim();
+  const icon = (document.getElementById('bar-task-icon')?.value || '🧽').trim() || '🧽';
+  const cadenza = parseInt(document.getElementById('bar-task-cadenza')?.value || '7', 10) || 7;
+  const descrizione = (document.getElementById('bar-task-descrizione')?.value || '').trim();
+
+  if (!nome) {
+    showToast('Inserisci il nome della sottosezione di pulizia.', 'error');
+    return;
+  }
+
+  try {
+    let res;
+    if (editId) {
+      res = await authFetch(`/api/haccp/bar/cleaning/tasks/${encodeURIComponent(editId)}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ nome, icon, cadenza_giorni: cadenza, descrizione })
+      });
+    } else {
+      res = await authFetch('/api/haccp/bar/cleaning/tasks', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ sede_id: activeVenueId, nome, icon, cadenza_giorni: cadenza, descrizione })
+      });
+    }
+
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      throw new Error(err.detail || 'Errore nel salvataggio della sottosezione.');
+    }
+    const data = await res.json();
+    closeModal('modal-bar-cleaning-task');
+    showToast(data.message || 'Sottosezione salvata con successo!', 'success');
+
+    await loadHaccpBarCleaning();
+    await loadHaccpAlerts();
+  } catch (err) {
+    console.error('Errore salvataggio sottosezione Bar:', err);
+    showToast(err.message || 'Errore durante il salvataggio.', 'error');
+  }
+}
+
+async function deleteBarCleaningTask(taskId) {
+  const existing = cachedBarCleaningItems.find(i => Number(i.id) === Number(taskId));
+  const label = existing ? existing.nome : 'questa sottosezione';
+  if (!confirm(`Vuoi eliminare "${label}" dalle Pulizie del Bar?\n\nVerrà rimossa dai controlli e dagli avvisi di scadenza di questo locale (lo storico passato resta comunque conservato nei registri PDF).`)) {
+    return;
+  }
+
+  try {
+    const res = await authFetch(`/api/haccp/bar/cleaning/tasks/${encodeURIComponent(taskId)}`, {
+      method: 'DELETE'
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      throw new Error(err.detail || 'Errore durante l\'eliminazione.');
+    }
+    const data = await res.json();
+    showToast(data.message || 'Sottosezione eliminata con successo.', 'success');
+
+    await loadHaccpBarCleaning();
+    await loadHaccpAlerts();
+  } catch (err) {
+    console.error('Errore eliminazione sottosezione Bar:', err);
+    showToast(err.message || 'Errore durante l\'eliminazione.', 'error');
   }
 }
 

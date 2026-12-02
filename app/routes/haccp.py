@@ -1,5 +1,7 @@
 # HACCP API Routes (Etichette, Temperature Frigo, Cambio Olio, Pulizia Cappa, Pulizie Generali, Monitoraggio Infestanti, Avvisi)
 import json
+import re
+import secrets
 from fastapi import APIRouter, HTTPException, Depends, Query
 from fastapi.responses import Response
 from pydantic import BaseModel, Field
@@ -1616,53 +1618,49 @@ def get_furniture_history(
     return {"records": records, "history": records, "area": norm_area, "count": len(records)}
 
 # ========================================================
-# 6.6. HACCP BAR - PULIZIE SETTIMANALI DEL BAR (7 ATTIVITÀ - SCADENZA 7 GIORNI)
+# 6.6. HACCP BAR - PULIZIE DEL BAR (ATTIVITÀ CONFIGURABILI PER LOCALE)
 # ========================================================
-BAR_CLEANING_ITEMS = [
-    {
-        "key": "bar_macchina_orzo",
-        "nome": "Macchina Orzo",
-        "icon": "☕",
-        "descrizione": "Pulizia e igienizzazione settimanale macchina orzo, contenitori e ugelli"
-    },
-    {
-        "key": "bar_mensole_bicchieri_amari",
-        "nome": "Mensole Bicchieri e Amari",
-        "icon": "🥃",
-        "descrizione": "Detersione e sanificazione settimanale mensole bicchieri, calici e bottigliera amari"
-    },
-    {
-        "key": "bar_frigo_succhi",
-        "nome": "Frigorifero Succhi di Frutta",
-        "icon": "🧃",
-        "descrizione": "Pulizia interna ripiani, guarnizioni e vetri del frigorifero succhi di frutta"
-    },
-    {
-        "key": "bar_vetrina_brioches",
-        "nome": "Vetrina Brioches",
-        "icon": "🥐",
-        "descrizione": "Detersione e sanificazione settimanale vetrina brioches, vassoi e vetri"
-    },
-    {
-        "key": "bar_frigo_gelati",
-        "nome": "Frigorifero Gelati",
-        "icon": "🍨",
-        "descrizione": "Pulizia e igienizzazione settimanale frigorifero / pozzetto gelati e guarnizioni"
-    },
-    {
-        "key": "bar_sala_verde",
-        "nome": "Spolverare Sala Verde",
-        "icon": "🌿",
-        "descrizione": "Spolveratura settimanale arredi, superfici, mensole e davanzali Sala Verde"
-    },
-    {
-        "key": "bar_tavoli_sgabelli_bancone",
-        "nome": "Gambe Tavoli, Sgabelli e Bancone Esterno",
-        "icon": "🪑",
-        "descrizione": "Pulizia settimanale basamenti tavoli, sgabelli e rivestimento esterno del bancone"
-    },
-]
-BAR_CLEANING_MAP = {item["key"]: item for item in BAR_CLEANING_ITEMS}
+def _get_bar_cleaning_items(cursor, sede_id: int, active_only: bool = True) -> List[Dict[str, Any]]:
+    """Restituisce l'elenco delle attività/sottosezioni pulizia Bar configurate per la sede."""
+    if active_only:
+        cursor.execute("""
+            SELECT id, sede_id, task_key, nome, icon, descrizione, cadenza_giorni, ordine, is_active
+            FROM haccp_bar_pulizie_attivita
+            WHERE sede_id = ? AND is_active = 1
+            ORDER BY ordine ASC, id ASC
+        """, (sede_id,))
+    else:
+        cursor.execute("""
+            SELECT id, sede_id, task_key, nome, icon, descrizione, cadenza_giorni, ordine, is_active
+            FROM haccp_bar_pulizie_attivita
+            WHERE sede_id = ?
+            ORDER BY ordine ASC, id ASC
+        """, (sede_id,))
+    out = []
+    for r in cursor.fetchall():
+        d = dict(r)
+        d["key"] = d["task_key"]
+        d["cadenza_giorni"] = max(1, int(d.get("cadenza_giorni") or 7))
+        d["icon"] = (d.get("icon") or "🧽").strip() or "🧽"
+        d["descrizione"] = d.get("descrizione") or ""
+        out.append(d)
+    return out
+
+
+class BarCleaningTaskCreate(BaseModel):
+    sede_id: int
+    nome: str
+    icon: Optional[str] = "🧽"
+    descrizione: Optional[str] = ""
+    cadenza_giorni: Optional[int] = 7
+
+
+class BarCleaningTaskUpdate(BaseModel):
+    nome: Optional[str] = None
+    icon: Optional[str] = None
+    descrizione: Optional[str] = None
+    cadenza_giorni: Optional[int] = None
+
 
 class BarCleaningRecordCreate(BaseModel):
     sede_id: int
@@ -1672,12 +1670,119 @@ class BarCleaningRecordCreate(BaseModel):
     operatore: str
     note: Optional[str] = ""
 
+
+@router.post("/bar/cleaning/tasks")
+def add_bar_cleaning_task(req: BarCleaningTaskCreate, user: dict = Depends(get_current_user)):
+    verify_sede_permission(user, req.sede_id, "haccp.bar.cleaning.manage")
+    nome = (req.nome or "").strip()
+    if not nome:
+        raise HTTPException(status_code=400, detail="Il nome dell'attività di pulizia Bar è obbligatorio.")
+    icon = (req.icon or "🧽").strip()[:8] or "🧽"
+    descrizione = (req.descrizione or "").strip()
+    cadenza = max(1, min(365, int(req.cadenza_giorni or 7)))
+
+    slug = re.sub(r"[^a-z0-9]+", "_", nome.lower()).strip("_")[:28] or "attivita"
+    task_key = f"bar_custom_{slug}_{secrets.token_hex(3)}"
+
+    conn = get_db()
+    cursor = conn.cursor()
+    cursor.execute("SELECT COALESCE(MAX(ordine), 0) as max_ord FROM haccp_bar_pulizie_attivita WHERE sede_id = ?", (req.sede_id,))
+    next_ord = int(cursor.fetchone()["max_ord"] or 0) + 1
+
+    cursor.execute("""
+        INSERT INTO haccp_bar_pulizie_attivita (
+            sede_id, task_key, nome, icon, descrizione, cadenza_giorni, ordine, is_active
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, 1)
+    """, (req.sede_id, task_key, nome, icon, descrizione, cadenza, next_ord))
+    new_id = cursor.lastrowid
+    conn.commit()
+    conn.close()
+
+    return {
+        "success": True,
+        "id": new_id,
+        "key": task_key,
+        "nome": nome,
+        "icon": icon,
+        "descrizione": descrizione,
+        "cadenza_giorni": cadenza,
+        "message": f"Sottosezione pulizia Bar '{nome}' aggiunta con successo."
+    }
+
+
+@router.put("/bar/cleaning/tasks/{task_id}")
+def update_bar_cleaning_task(task_id: int, req: BarCleaningTaskUpdate, user: dict = Depends(get_current_user)):
+    conn = get_db()
+    cursor = conn.cursor()
+    cursor.execute("SELECT * FROM haccp_bar_pulizie_attivita WHERE id = ? AND is_active = 1", (task_id,))
+    row = cursor.fetchone()
+    if not row:
+        conn.close()
+        raise HTTPException(status_code=404, detail="Attività di pulizia Bar non trovata.")
+
+    current = dict(row)
+    verify_sede_permission(user, current["sede_id"], "haccp.bar.cleaning.manage")
+
+    new_nome = (req.nome.strip() if req.nome is not None else current["nome"])
+    if not new_nome:
+        conn.close()
+        raise HTTPException(status_code=400, detail="Il nome dell'attività di pulizia Bar è obbligatorio.")
+    new_icon = ((req.icon.strip()[:8] or "🧽") if req.icon is not None else (current["icon"] or "🧽"))
+    new_desc = (req.descrizione.strip() if req.descrizione is not None else (current["descrizione"] or ""))
+    new_cad = max(1, min(365, int(req.cadenza_giorni))) if req.cadenza_giorni is not None else max(1, int(current["cadenza_giorni"] or 7))
+
+    cursor.execute("""
+        UPDATE haccp_bar_pulizie_attivita
+        SET nome = ?, icon = ?, descrizione = ?, cadenza_giorni = ?
+        WHERE id = ?
+    """, (new_nome, new_icon, new_desc, new_cad, task_id))
+    conn.commit()
+    conn.close()
+
+    return {
+        "success": True,
+        "id": task_id,
+        "key": current["task_key"],
+        "nome": new_nome,
+        "icon": new_icon,
+        "descrizione": new_desc,
+        "cadenza_giorni": new_cad,
+        "message": f"Attività pulizia Bar '{new_nome}' aggiornata con successo."
+    }
+
+
+@router.delete("/bar/cleaning/tasks/{task_id}")
+def delete_bar_cleaning_task(task_id: int, user: dict = Depends(get_current_user)):
+    conn = get_db()
+    cursor = conn.cursor()
+    cursor.execute("SELECT id, sede_id, nome FROM haccp_bar_pulizie_attivita WHERE id = ? AND is_active = 1", (task_id,))
+    row = cursor.fetchone()
+    if not row:
+        conn.close()
+        raise HTTPException(status_code=404, detail="Attività di pulizia Bar non trovata.")
+
+    verify_sede_permission(user, row["sede_id"], "haccp.bar.cleaning.manage")
+    cursor.execute("UPDATE haccp_bar_pulizie_attivita SET is_active = 0 WHERE id = ?", (task_id,))
+    conn.commit()
+    conn.close()
+
+    return {
+        "success": True,
+        "id": task_id,
+        "message": f"Attività pulizia Bar '{row['nome']}' eliminata con successo."
+    }
+
+
 @router.get("/bar/cleaning/overview")
 def get_bar_cleaning_overview(
     sede_id: int = Query(...),
     user: dict = Depends(get_current_user)
 ):
-    if not (user_has_permission(user, sede_id, "haccp.bar.cleaning.view") or user_has_permission(user, sede_id, "haccp.bar.cleaning.record")):
+    if not (
+        user_has_permission(user, sede_id, "haccp.bar.cleaning.view")
+        or user_has_permission(user, sede_id, "haccp.bar.cleaning.record")
+        or user_has_permission(user, sede_id, "haccp.bar.cleaning.manage")
+    ):
         raise HTTPException(status_code=403, detail="Permesso non accordato per visualizzare le pulizie del Bar.")
 
     conn = get_db()
@@ -1686,7 +1791,8 @@ def get_bar_cleaning_overview(
     items = []
     overdue_count = 0
 
-    for cfg in BAR_CLEANING_ITEMS:
+    bar_items = _get_bar_cleaning_items(cursor, sede_id, active_only=True)
+    for cfg in bar_items:
         cursor.execute("""
             SELECT data_esecuzione, ora_esecuzione, operatore, note, prossima_scadenza
             FROM haccp_pulizie
@@ -1696,6 +1802,7 @@ def get_bar_cleaning_overview(
         """, (sede_id, cfg["key"]))
         last = cursor.fetchone()
         item = dict(cfg)
+        cad_gg = cfg["cadenza_giorni"]
 
         if last:
             last_dict = dict(last)
@@ -1703,7 +1810,7 @@ def get_bar_cleaning_overview(
             item["ultimo_operatore"] = last_dict["operatore"]
             item["ultime_note"] = last_dict["note"]
             last_date = _parse_date_only(last_dict["data_esecuzione"])
-            deadline_date = last_date + timedelta(days=7)
+            deadline_date = last_date + timedelta(days=cad_gg)
             item["prossima_scadenza"] = deadline_date.strftime("%Y-%m-%d")
             item["prossima_scadenza_label"] = deadline_date.strftime("%d/%m/%Y")
             is_due, _, overdue_txt = _eval_daily_deadline(deadline_date, now.date(), feminine=True)
@@ -1726,22 +1833,29 @@ def get_bar_cleaning_overview(
     conn.close()
     return {"items": items, "count": len(items), "overdue_count": overdue_count}
 
+
 @router.post("/bar/cleaning/record")
 def record_bar_cleaning(req: BarCleaningRecordCreate, user: dict = Depends(get_current_user)):
     tipo = (req.tipo_pulizia or "").strip().lower()
-    if tipo not in BAR_CLEANING_MAP:
-        raise HTTPException(status_code=400, detail="Attività di pulizia Bar non valida.")
-
     verify_sede_permission(user, req.sede_id, "haccp.bar.cleaning.record")
+
+    conn = get_db()
+    cursor = conn.cursor()
+    active_items = _get_bar_cleaning_items(cursor, req.sede_id, active_only=True)
+    active_map = {item["key"]: item for item in active_items}
+    if tipo not in active_map:
+        conn.close()
+        raise HTTPException(status_code=400, detail="Attività di pulizia Bar non valida o eliminata.")
+
+    cfg = active_map[tipo]
+    cad_gg = cfg["cadenza_giorni"]
 
     now = datetime.now()
     d_exec = req.data_esecuzione or now.strftime("%Y-%m-%d")
     o_exec = req.ora_esecuzione or now.strftime("%H:%M")
     exec_date = datetime.strptime(d_exec, "%Y-%m-%d").date()
-    prossima_scadenza = exec_date + timedelta(days=7)
+    prossima_scadenza = exec_date + timedelta(days=cad_gg)
 
-    conn = get_db()
-    cursor = conn.cursor()
     cursor.execute("""
         INSERT INTO haccp_pulizie (
             sede_id, tipo_pulizia, data_esecuzione, ora_esecuzione,
@@ -1756,7 +1870,7 @@ def record_bar_cleaning(req: BarCleaningRecordCreate, user: dict = Depends(get_c
     conn.commit()
     conn.close()
 
-    nome_att = BAR_CLEANING_MAP[tipo]["nome"]
+    nome_att = cfg["nome"]
     return {
         "success": True,
         "id": c_id,
@@ -1764,20 +1878,31 @@ def record_bar_cleaning(req: BarCleaningRecordCreate, user: dict = Depends(get_c
         "message": f"Pulizia Bar '{nome_att}' registrata con successo (Prossima scadenza: {prossima_scadenza.strftime('%d/%m/%Y')})."
     }
 
+
 @router.get("/bar/cleaning/history")
 def get_bar_cleaning_history(
     sede_id: int = Query(...),
     tipo_pulizia: Optional[str] = None,
     user: dict = Depends(get_current_user)
 ):
-    if not (user_has_permission(user, sede_id, "haccp.bar.cleaning.view") or user_has_permission(user, sede_id, "haccp.bar.cleaning.record")):
+    if not (
+        user_has_permission(user, sede_id, "haccp.bar.cleaning.view")
+        or user_has_permission(user, sede_id, "haccp.bar.cleaning.record")
+        or user_has_permission(user, sede_id, "haccp.bar.cleaning.manage")
+    ):
         raise HTTPException(status_code=403, detail="Permesso non accordato per consultare lo storico pulizie del Bar.")
 
     conn = get_db()
     cursor = conn.cursor()
-    bar_keys = list(BAR_CLEANING_MAP.keys())
+    all_bar_items = _get_bar_cleaning_items(cursor, sede_id, active_only=False)
+    bar_map = {item["key"]: item for item in all_bar_items}
+    bar_keys = list(bar_map.keys())
 
-    if tipo_pulizia and tipo_pulizia in BAR_CLEANING_MAP:
+    if not bar_keys:
+        conn.close()
+        return {"records": [], "history": [], "count": 0}
+
+    if tipo_pulizia and tipo_pulizia in bar_map:
         cursor.execute("""
             SELECT * FROM haccp_pulizie
             WHERE sede_id = ? AND tipo_pulizia = ?
@@ -1796,7 +1921,7 @@ def get_bar_cleaning_history(
     records = []
     for r in cursor.fetchall():
         d = dict(r)
-        cfg = BAR_CLEANING_MAP.get(d["tipo_pulizia"], {})
+        cfg = bar_map.get(d["tipo_pulizia"], {})
         d["nome_attivita"] = cfg.get("nome", d["tipo_pulizia"])
         d["icon"] = cfg.get("icon", "🧽")
         records.append(d)
@@ -2132,9 +2257,13 @@ def get_haccp_alerts(
                     "messaggio": msg
                 })
 
-    # 8. HACCP BAR - Pulizie Settimanali del Bar (7 attività, cadenza 7 giorni su data)
-    if user_has_permission(user, sede_id, "haccp.bar.cleaning.view") or user_has_permission(user, sede_id, "haccp.bar.cleaning.record"):
-        for cfg in BAR_CLEANING_ITEMS:
+    # 8. HACCP BAR - Pulizie del Bar (attività dinamiche configurate per sede)
+    if (
+        user_has_permission(user, sede_id, "haccp.bar.cleaning.view")
+        or user_has_permission(user, sede_id, "haccp.bar.cleaning.record")
+        or user_has_permission(user, sede_id, "haccp.bar.cleaning.manage")
+    ):
+        for cfg in _get_bar_cleaning_items(cursor, sede_id, active_only=True):
             cursor.execute("""
                 SELECT data_esecuzione, ora_esecuzione
                 FROM haccp_pulizie
@@ -2160,7 +2289,7 @@ def get_haccp_alerts(
                 })
             else:
                 last_date = _parse_date_only(b_row["data_esecuzione"])
-                deadline_date = last_date + timedelta(days=7)
+                deadline_date = last_date + timedelta(days=cfg["cadenza_giorni"])
                 is_due, _, overdue_txt = _eval_daily_deadline(deadline_date, today, feminine=True)
                 if is_due:
                     alerts.append({
@@ -2368,9 +2497,8 @@ def admin_reset_alerts(
                 VALUES (?, ?, ?, ?, ?, NULL)
             """, (s_id, fg["id"], today_str, now_time_str, operatore_str))
 
-        # 4. Pulizie Generali Cucina (muri, vetri, magazzino, dispensa) + Pulizie Settimanali Bar (7 voci) - nessuna nota automatica
-        all_clean_types = ["muri", "vetri", "magazzino", "dispensa"] + [item["key"] for item in BAR_CLEANING_ITEMS]
-        for tipo_p in all_clean_types:
+        # 4. Pulizie Generali Cucina (muri, vetri, magazzino, dispensa) + Pulizie Bar attive per sede - nessuna nota automatica
+        for tipo_p in ["muri", "vetri", "magazzino", "dispensa"]:
             if tipo_p in ("muri", "vetri"):
                 next_scad = HaccpService.add_calendar_month(now).date().isoformat()
             else:
@@ -2379,6 +2507,13 @@ def admin_reset_alerts(
                 INSERT INTO haccp_pulizie (sede_id, tipo_pulizia, data_esecuzione, ora_esecuzione, operatore, note, prossima_scadenza)
                 VALUES (?, ?, ?, ?, ?, NULL, ?)
             """, (s_id, tipo_p, today_str, now_time_str, operatore_str, next_scad))
+
+        for bar_cfg in _get_bar_cleaning_items(cursor, s_id, active_only=True):
+            next_scad = (now + timedelta(days=bar_cfg["cadenza_giorni"])).date().isoformat()
+            cursor.execute("""
+                INSERT INTO haccp_pulizie (sede_id, tipo_pulizia, data_esecuzione, ora_esecuzione, operatore, note, prossima_scadenza)
+                VALUES (?, ?, ?, ?, ?, NULL, ?)
+            """, (s_id, bar_cfg["key"], today_str, now_time_str, operatore_str, next_scad))
 
         # 5. Monitoraggio Infestanti (nessuna nota automatica)
         voci_standard = [
@@ -2738,28 +2873,33 @@ def export_haccp_section_pdf(
         section_title = "Pulizie del Bar"
         area_label = "AREA BAR"
         accent_hex = "#d97706"
-        subtitle_note = "Registro settimanale (7 giorni) attrezzature, vetrine e zone Bar."
+        subtitle_note = "Registro pulizie attrezzature, vetrine e zone Bar."
         file_slug = "Pulizie_Bar"
 
-        bar_keys = list(BAR_CLEANING_MAP.keys())
-        placeholders = ",".join(["?"] * len(bar_keys))
-        cursor.execute(f"""
-            SELECT tipo_pulizia, data_esecuzione, ora_esecuzione, operatore, prossima_scadenza, note
-            FROM haccp_pulizie
-            WHERE sede_id = ? AND tipo_pulizia IN ({placeholders})
-              AND data_esecuzione >= ? AND data_esecuzione <= ?
-            ORDER BY data_esecuzione DESC, ora_esecuzione DESC, id DESC
-        """, [sede_id] + bar_keys + [d_from, d_to])
-        recs = [dict(r) for r in cursor.fetchall()]
+        all_bar_items = _get_bar_cleaning_items(cursor, sede_id, active_only=False)
+        active_bar_count = sum(1 for i in all_bar_items if i.get("is_active"))
+        bar_map = {item["key"]: item for item in all_bar_items}
+        bar_keys = list(bar_map.keys())
+        recs = []
+        if bar_keys:
+            placeholders = ",".join(["?"] * len(bar_keys))
+            cursor.execute(f"""
+                SELECT tipo_pulizia, data_esecuzione, ora_esecuzione, operatore, prossima_scadenza, note
+                FROM haccp_pulizie
+                WHERE sede_id = ? AND tipo_pulizia IN ({placeholders})
+                  AND data_esecuzione >= ? AND data_esecuzione <= ?
+                ORDER BY data_esecuzione DESC, ora_esecuzione DESC, id DESC
+            """, [sede_id] + bar_keys + [d_from, d_to])
+            recs = [dict(r) for r in cursor.fetchall()]
 
         summary_items = [
             ("Totale pulizie Bar", str(len(recs))),
-            ("Attività monitorate", "7 (cadenza 7 giorni)"),
+            ("Attività attive monitorate", str(active_bar_count)),
         ]
         headers = ["Data & Ora", "Attività / Zona Bar", "Operatore", "Prossima Scad.", "Note / Prodotti"]
         col_widths_mm = [29, 50, 32, 25, 46]
         for r in recs:
-            cfg = BAR_CLEANING_MAP.get(r["tipo_pulizia"], {})
+            cfg = bar_map.get(r["tipo_pulizia"], {})
             rows_out.append([
                 _fmt_datetime(r["data_esecuzione"], r["ora_esecuzione"]),
                 {"text": cfg.get("nome", r["tipo_pulizia"]), "bold": True},

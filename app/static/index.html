@@ -2317,15 +2317,21 @@
           <!-- Header Pulizie Bar -->
           <div class="flex flex-wrap items-center justify-between gap-3 bg-white p-4 rounded-2xl border border-slate-200 shadow-xs">
             <div>
-              <h3 class="text-base font-bold text-slate-900">Registro Pulizie Settimanali del Bar</h3>
-              <p class="text-xs text-slate-500">Controllo e sanificazione con scadenza settimanale (ogni 7 giorni) per attrezzature e zone del Bar</p>
+              <h3 class="text-base font-bold text-slate-900">Registro Pulizie del Bar</h3>
+              <p class="text-xs text-slate-500">Controllo e sanificazione periodica per attrezzature e zone del Bar (sottosezioni personalizzabili per locale)</p>
             </div>
-            <span class="px-3 py-1.5 rounded-xl text-xs font-bold bg-amber-50 text-amber-800 border border-amber-200">
-              Cadenza: ogni 7 giorni
-            </span>
+            <div class="flex items-center space-x-2">
+              <span class="px-3 py-1.5 rounded-xl text-xs font-bold bg-amber-50 text-amber-800 border border-amber-200">
+                Default: ogni 7 giorni
+              </span>
+              <button type="button" id="btn-add-bar-cleaning-task" onclick="openBarCleaningTaskModal()" class="hidden px-3.5 py-2 rounded-xl text-xs font-bold btn-brand-gold flex items-center space-x-1.5 transition-all active:scale-95 cursor-pointer">
+                <i data-lucide="plus" class="w-4 h-4"></i>
+                <span>Aggiungi Sottosezione</span>
+              </button>
+            </div>
           </div>
 
-          <!-- Griglia 7 Card Attività Pulizia Bar -->
+          <!-- Griglia Card Attività Pulizia Bar -->
           <div id="bar-cleaning-cards-container" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4"></div>
 
           <!-- Form Rapido Registra Pulizia Bar -->
@@ -3537,12 +3543,86 @@
     </div>
   </div>
 
+  <!-- MODAL: AGGIUNGI / MODIFICA SOTTOSEZIONE PULIZIE DEL BAR -->
+  <div id="modal-bar-cleaning-task" class="fixed inset-0 z-50 overflow-y-auto bg-slate-900/60 backdrop-blur-sm flex items-center justify-center hidden p-4">
+    <div class="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-md overflow-hidden animate-scale-in">
+      <div class="p-4 border-b border-amber-400/35 flex items-center justify-between bg-brand-obsidian text-white">
+        <div class="flex items-center space-x-2.5">
+          <div class="w-9 h-9 rounded-xl bg-amber-400/15 text-[#F5C542] border border-amber-400/30 flex items-center justify-center text-lg">
+            🧽
+          </div>
+          <div>
+            <span class="text-[10px] font-black uppercase tracking-widest text-[#F5C542] block">HACCP Bar &bull; Pulizie</span>
+            <h3 id="modal-bar-task-title" class="font-bold text-base text-white">Aggiungi Sottosezione Pulizia</h3>
+          </div>
+        </div>
+        <button type="button" onclick="closeModal('modal-bar-cleaning-task')" class="p-1.5 rounded-lg text-slate-400 hover:text-white cursor-pointer">
+          <i data-lucide="x" class="w-5 h-5"></i>
+        </button>
+      </div>
+
+      <form onsubmit="handleSaveBarCleaningTask(event)" class="p-5 space-y-4 text-xs">
+        <input type="hidden" id="bar-task-edit-id">
+
+        <div>
+          <label for="bar-task-nome" class="block text-xs font-bold uppercase text-slate-700 mb-1">Nome Sottosezione / Cosa da Pulire *</label>
+          <input type="text" id="bar-task-nome" required placeholder="es. Spolverare Sala Verde, Macchina Ghiaccio..." class="w-full text-sm px-3.5 py-2.5 rounded-xl border border-slate-300 focus:ring-2 focus:ring-amber-400 focus:border-amber-500 outline-none">
+        </div>
+
+        <div>
+          <label class="block text-xs font-bold uppercase text-slate-700 mb-1.5">Icona identificativa</label>
+          <div class="flex flex-wrap gap-1.5 mb-2" id="bar-task-icon-picker">
+            <button type="button" onclick="selectBarTaskIcon('🧽')" class="bar-icon-pill w-9 h-9 rounded-lg border border-slate-200 hover:border-amber-400 bg-slate-50 hover:bg-amber-50 text-lg flex items-center justify-center cursor-pointer transition-all">🧽</button>
+            <button type="button" onclick="selectBarTaskIcon('☕')" class="bar-icon-pill w-9 h-9 rounded-lg border border-slate-200 hover:border-amber-400 bg-slate-50 hover:bg-amber-50 text-lg flex items-center justify-center cursor-pointer transition-all">☕</button>
+            <button type="button" onclick="selectBarTaskIcon('🥃')" class="bar-icon-pill w-9 h-9 rounded-lg border border-slate-200 hover:border-amber-400 bg-slate-50 hover:bg-amber-50 text-lg flex items-center justify-center cursor-pointer transition-all">🥃</button>
+            <button type="button" onclick="selectBarTaskIcon('🧃')" class="bar-icon-pill w-9 h-9 rounded-lg border border-slate-200 hover:border-amber-400 bg-slate-50 hover:bg-amber-50 text-lg flex items-center justify-center cursor-pointer transition-all">🧃</button>
+            <button type="button" onclick="selectBarTaskIcon('🥐')" class="bar-icon-pill w-9 h-9 rounded-lg border border-slate-200 hover:border-amber-400 bg-slate-50 hover:bg-amber-50 text-lg flex items-center justify-center cursor-pointer transition-all">🥐</button>
+            <button type="button" onclick="selectBarTaskIcon('🍨')" class="bar-icon-pill w-9 h-9 rounded-lg border border-slate-200 hover:border-amber-400 bg-slate-50 hover:bg-amber-50 text-lg flex items-center justify-center cursor-pointer transition-all">🍨</button>
+            <button type="button" onclick="selectBarTaskIcon('🌿')" class="bar-icon-pill w-9 h-9 rounded-lg border border-slate-200 hover:border-amber-400 bg-slate-50 hover:bg-amber-50 text-lg flex items-center justify-center cursor-pointer transition-all">🌿</button>
+            <button type="button" onclick="selectBarTaskIcon('🪑')" class="bar-icon-pill w-9 h-9 rounded-lg border border-slate-200 hover:border-amber-400 bg-slate-50 hover:bg-amber-50 text-lg flex items-center justify-center cursor-pointer transition-all">🪑</button>
+            <button type="button" onclick="selectBarTaskIcon('🧊')" class="bar-icon-pill w-9 h-9 rounded-lg border border-slate-200 hover:border-amber-400 bg-slate-50 hover:bg-amber-50 text-lg flex items-center justify-center cursor-pointer transition-all">🧊</button>
+            <button type="button" onclick="selectBarTaskIcon('🍺')" class="bar-icon-pill w-9 h-9 rounded-lg border border-slate-200 hover:border-amber-400 bg-slate-50 hover:bg-amber-50 text-lg flex items-center justify-center cursor-pointer transition-all">🍺</button>
+            <button type="button" onclick="selectBarTaskIcon('✨')" class="bar-icon-pill w-9 h-9 rounded-lg border border-slate-200 hover:border-amber-400 bg-slate-50 hover:bg-amber-50 text-lg flex items-center justify-center cursor-pointer transition-all">✨</button>
+          </div>
+          <input type="text" id="bar-task-icon" value="🧽" maxlength="8" class="w-24 text-center text-base px-2.5 py-1.5 rounded-xl border border-slate-300 bg-slate-50 font-semibold">
+        </div>
+
+        <div>
+          <label for="bar-task-cadenza" class="block text-xs font-bold uppercase text-slate-700 mb-1">Cadenza Scadenza (giorni) *</label>
+          <div class="flex flex-wrap gap-1.5 mb-2">
+            <button type="button" onclick="setBarTaskCadence(1)" class="px-2.5 py-1 rounded-lg text-[11px] font-bold bg-slate-100 hover:bg-amber-100 text-slate-700 border border-slate-200 cursor-pointer">1 giorno</button>
+            <button type="button" onclick="setBarTaskCadence(3)" class="px-2.5 py-1 rounded-lg text-[11px] font-bold bg-slate-100 hover:bg-amber-100 text-slate-700 border border-slate-200 cursor-pointer">3 giorni</button>
+            <button type="button" onclick="setBarTaskCadence(7)" class="px-2.5 py-1 rounded-lg text-[11px] font-bold bg-amber-100 hover:bg-amber-200 text-amber-900 border border-amber-300 cursor-pointer">Settimanale (7gg)</button>
+            <button type="button" onclick="setBarTaskCadence(14)" class="px-2.5 py-1 rounded-lg text-[11px] font-bold bg-slate-100 hover:bg-amber-100 text-slate-700 border border-slate-200 cursor-pointer">14 giorni</button>
+            <button type="button" onclick="setBarTaskCadence(30)" class="px-2.5 py-1 rounded-lg text-[11px] font-bold bg-slate-100 hover:bg-amber-100 text-slate-700 border border-slate-200 cursor-pointer">30 giorni</button>
+          </div>
+          <input type="number" id="bar-task-cadenza" min="1" max="365" value="7" required class="w-full text-sm px-3.5 py-2 rounded-xl border border-slate-300 focus:ring-2 focus:ring-amber-400 focus:border-amber-500 outline-none font-bold">
+        </div>
+
+        <div>
+          <label for="bar-task-descrizione" class="block text-xs font-bold uppercase text-slate-700 mb-1">Descrizione / Dettagli (Opzionale)</label>
+          <textarea id="bar-task-descrizione" rows="2" placeholder="es. Detersione e sanificazione superfici, ripiani e guarnizioni..." class="w-full text-sm px-3.5 py-2 rounded-xl border border-slate-300 focus:ring-2 focus:ring-amber-400 focus:border-amber-500 outline-none"></textarea>
+        </div>
+
+        <div class="pt-3 border-t border-slate-100 flex items-center justify-end space-x-2">
+          <button type="button" onclick="closeModal('modal-bar-cleaning-task')" class="px-4 py-2.5 text-xs font-semibold text-slate-600 hover:text-slate-900 bg-white hover:bg-slate-100 border border-slate-200 rounded-xl transition-all cursor-pointer">
+            Annulla
+          </button>
+          <button type="submit" id="btn-save-bar-task" class="px-5 py-2.5 text-xs font-black btn-brand-gold rounded-xl transition-all active:scale-95 cursor-pointer flex items-center space-x-1.5">
+            <i data-lucide="check" class="w-4 h-4"></i>
+            <span>Salva Sottosezione</span>
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
+
   <!-- ELEMENTO DEDICATO ALLA STAMPA TERMICA DIRETTA ETICHETTE (SINGOLE O MULTI-PEZZO) -->
   <div id="printable-label-wrapper" class="hidden">
     <!-- Popolato dinamicamente da printLabelsBatch() prima di window.print() -->
   </div>
 
   <!-- Scripts (con parametro versione per forzare il refresh della cache browser) -->
-  <script src="/static/js/app.js?v=20261202_brand_theme_haccp_ok_v21"></script>
+  <script src="/static/js/app.js?v=20261202_bar_cleaning_crud_v22"></script>
 </body>
 </html>

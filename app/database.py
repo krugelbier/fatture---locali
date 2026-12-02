@@ -50,6 +50,7 @@ ALL_PERMISSIONS = [
     # HACCP Bar - Pulizie Bar (settimanali)
     ("haccp.bar.cleaning.view", "HACCP Bar – Pulizie del Bar", "Consultare stato e storico pulizie bar"),
     ("haccp.bar.cleaning.record", "HACCP Bar – Pulizie del Bar", "Registrare le pulizie settimanali bar"),
+    ("haccp.bar.cleaning.manage", "HACCP Bar – Pulizie del Bar", "Aggiungere, modificare o eliminare attività di pulizia bar"),
     # HACCP Bar - Pulizia mobili Bar
     ("haccp.bar.furniture.view", "HACCP Bar – Pulizia mobili Bar", "Consultare lo storico pulizia mobili bar"),
     ("haccp.bar.furniture.record", "HACCP Bar – Pulizia mobili Bar", "Registrare la pulizia mobili bar"),
@@ -466,6 +467,24 @@ def init_db():
     );
     """)
 
+    # 14. Anagrafica Attività / Sottosezioni Pulizie del Bar (personalizzabili per locale)
+    cursor.execute("""
+    CREATE TABLE IF NOT EXISTS haccp_bar_pulizie_attivita (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        sede_id INTEGER NOT NULL,
+        task_key TEXT NOT NULL,
+        nome TEXT NOT NULL,
+        icon TEXT DEFAULT '🧽',
+        descrizione TEXT DEFAULT '',
+        cadenza_giorni INTEGER NOT NULL DEFAULT 7,
+        ordine INTEGER DEFAULT 10,
+        is_active INTEGER DEFAULT 1,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        UNIQUE(sede_id, task_key),
+        FOREIGN KEY (sede_id) REFERENCES sedi (id) ON DELETE CASCADE
+    );
+    """)
+
     # Migrazioni dinamiche colonne haccp_etichette (protette da concorrenza multi-worker)
     try:
         cursor.execute("PRAGMA table_info(haccp_etichette)")
@@ -858,25 +877,32 @@ def seed_default_haccp(cursor):
                 VALUES (?, 'dispensa', ?, ?, 'Amministratore di Sistema', 'Attivazione iniziale e pulizia dispensa', ?)
             """, (sede_id, now_d, now_t, next_d))
 
-    # Inizializza Pulizie settimanali BAR di default per ciascun locale se assenti
-    bar_cleaning_types = [
-        "bar_macchina_orzo",
-        "bar_mensole_bicchieri_amari",
-        "bar_frigo_succhi",
-        "bar_vetrina_brioches",
-        "bar_frigo_gelati",
-        "bar_sala_verde",
-        "bar_tavoli_sgabelli_bancone",
+    # Inizializza Anagrafica Attività Pulizie BAR di default per ciascun locale se assenti
+    default_bar_cleaning_tasks = [
+        ("bar_macchina_orzo", "Macchina Orzo", "☕", "Pulizia e igienizzazione settimanale macchina orzo, contenitori e ugelli", 7, 1),
+        ("bar_mensole_bicchieri_amari", "Mensole Bicchieri e Amari", "🥃", "Detersione e sanificazione settimanale mensole bicchieri, calici e bottigliera amari", 7, 2),
+        ("bar_frigo_succhi", "Frigorifero Succhi di Frutta", "🧃", "Pulizia interna ripiani, guarnizioni e vetri del frigorifero succhi di frutta", 7, 3),
+        ("bar_vetrina_brioches", "Vetrina Brioches", "🥐", "Detersione e sanificazione settimanale vetrina brioches, vassoi e vetri", 7, 4),
+        ("bar_frigo_gelati", "Frigorifero Gelati", "🍨", "Pulizia e igienizzazione settimanale frigorifero / pozzetto gelati e guarnizioni", 7, 5),
+        ("bar_sala_verde", "Spolverare Sala Verde", "🌿", "Spolveratura settimanale arredi, superfici, mensole e davanzali Sala Verde", 7, 6),
+        ("bar_tavoli_sgabelli_bancone", "Gambe Tavoli, Sgabelli e Bancone Esterno", "🪑", "Pulizia settimanale basamenti tavoli, sgabelli e rivestimento esterno del bancone", 7, 7),
     ]
     for sede_id in [1, 2]:
-        now_dt = datetime.now()
-        now_d = now_dt.strftime("%Y-%m-%d")
-        now_t = now_dt.strftime("%H:%M")
-        next_d = (now_dt + timedelta(days=7)).strftime("%Y-%m-%d")
-        for b_tipo in bar_cleaning_types:
-            cursor.execute("SELECT COUNT(*) as cnt FROM haccp_pulizie WHERE sede_id = ? AND tipo_pulizia = ?", (sede_id, b_tipo))
-            if cursor.fetchone()["cnt"] == 0:
+        cursor.execute("SELECT COUNT(*) as cnt FROM haccp_bar_pulizie_attivita WHERE sede_id = ?", (sede_id,))
+        if cursor.fetchone()["cnt"] == 0:
+            now_dt = datetime.now()
+            now_d = now_dt.strftime("%Y-%m-%d")
+            now_t = now_dt.strftime("%H:%M")
+            for task_key, nome, icon, desc, cad_gg, ordn in default_bar_cleaning_tasks:
                 cursor.execute("""
-                    INSERT INTO haccp_pulizie (sede_id, tipo_pulizia, data_esecuzione, ora_esecuzione, operatore, note, prossima_scadenza)
-                    VALUES (?, ?, ?, ?, 'Amministratore di Sistema', 'Attivazione iniziale registro pulizie bar', ?)
-                """, (sede_id, b_tipo, now_d, now_t, next_d))
+                    INSERT OR IGNORE INTO haccp_bar_pulizie_attivita (
+                        sede_id, task_key, nome, icon, descrizione, cadenza_giorni, ordine, is_active
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, 1)
+                """, (sede_id, task_key, nome, icon, desc, cad_gg, ordn))
+                cursor.execute("SELECT COUNT(*) as cnt FROM haccp_pulizie WHERE sede_id = ? AND tipo_pulizia = ?", (sede_id, task_key))
+                if cursor.fetchone()["cnt"] == 0:
+                    next_d = (now_dt + timedelta(days=cad_gg)).strftime("%Y-%m-%d")
+                    cursor.execute("""
+                        INSERT INTO haccp_pulizie (sede_id, tipo_pulizia, data_esecuzione, ora_esecuzione, operatore, note, prossima_scadenza)
+                        VALUES (?, ?, ?, ?, 'Amministratore di Sistema', NULL, ?)
+                    """, (sede_id, task_key, now_d, now_t, next_d))
