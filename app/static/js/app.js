@@ -494,6 +494,7 @@ function enterSection(sectionName) {
     if (alertsPollingTimer) clearInterval(alertsPollingTimer);
     alertsPollingTimer = setInterval(loadHaccpAlerts, 30000);
 
+    updateAdminPdfButtonsVisibility();
     backToHaccpMacroHub();
   }
 
@@ -761,6 +762,7 @@ function switchHaccpTab(tab) {
   else if (tab === 'bar_furniture') loadHaccpFurniture('bar');
   else if (tab === 'bar_temp') loadHaccpTemperature('bar');
 
+  updateAdminPdfButtonsVisibility();
   renderTabSpecificAlerts();
   lucide.createIcons();
 }
@@ -5411,3 +5413,174 @@ document.addEventListener('DOMContentLoaded', async () => {
 
   showLoginScreen();
 });
+
+// ==========================================
+// 12. ESPORTAZIONE PDF STORICO SEZIONI HACCP (SOLO AMMINISTRATORE)
+// ==========================================
+const HACCP_PDF_SECTION_LABELS = {
+  temp: '❄️ Temperature Frigoriferi (Cucina)',
+  oil: '🍟 Cambio Olio Friggitrici (Cucina)',
+  hood: '💨 Pulizia Cappa Aspirazione (Cucina)',
+  cleaning_walls: '🧱 Pulizia Muri e Pareti (Cucina)',
+  cleaning_windows: '🪟 Pulizia Vetri e Infissi (Cucina)',
+  cleaning_warehouse: '📦 Pulizia Magazzino e Scorte (Cucina)',
+  cleaning_pantry: '🥫 Pulizia Dispensa (Cucina)',
+  pests: '🐜 Monitoraggio Infestanti (Cucina)',
+  furniture: '🗄️ Pulizia Mobili (Cucina)',
+  bar_temp: '❄️ Temperature Frigoriferi (Bar)',
+  bar_cleaning: '🧽 Pulizie del Bar (Bar)',
+  bar_furniture: '🗄️ Pulizia Mobili (Bar)'
+};
+
+function updateAdminPdfButtonsVisibility() {
+  const isAdmin = Boolean(currentUser && currentUser.is_admin);
+  document.querySelectorAll('.admin-only-pdf-btn').forEach(btn => {
+    if (isAdmin) btn.classList.remove('hidden');
+    else btn.classList.add('hidden');
+  });
+}
+
+function _formatIsoDateLocal(d) {
+  const pad = n => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+}
+
+function openHaccpPdfModal(sectionKey) {
+  if (!currentUser || !currentUser.is_admin) {
+    showToast('Esportazione PDF riservata esclusivamente all\'amministratore.', 'error');
+    return;
+  }
+
+  const secInput = document.getElementById('pdf-export-section-key');
+  const secLabel = document.getElementById('pdf-export-section-label');
+  const venueLabel = document.getElementById('pdf-export-venue-label');
+  if (secInput) secInput.value = sectionKey;
+  if (secLabel) secLabel.textContent = HACCP_PDF_SECTION_LABELS[sectionKey] || sectionKey;
+  if (venueLabel) {
+    venueLabel.textContent = activeVenueId === 1 ? 'Krügel – Lavis' : 'Cafè L’Incontro – Pergine';
+  }
+
+  setHaccpPdfPreset('30d');
+  openModal('modal-export-haccp-pdf');
+  if (typeof lucide !== 'undefined' && lucide.createIcons) lucide.createIcons();
+}
+
+function clearHaccpPdfPresetHighlight() {
+  document.querySelectorAll('.pdf-preset-btn').forEach(btn => {
+    btn.className = 'pdf-preset-btn px-3 py-2 rounded-xl text-xs font-bold border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 transition-all cursor-pointer';
+  });
+}
+
+function setHaccpPdfPreset(preset) {
+  const now = new Date();
+  let start = new Date(now);
+  let end = new Date(now);
+
+  if (preset === '7d') {
+    start.setDate(now.getDate() - 7);
+  } else if (preset === '30d') {
+    start.setDate(now.getDate() - 30);
+  } else if (preset === '60d') {
+    start.setDate(now.getDate() - 60);
+  } else if (preset === '90d') {
+    start.setDate(now.getDate() - 90);
+  } else if (preset === 'current_month') {
+    start = new Date(now.getFullYear(), now.getMonth(), 1);
+  } else if (preset === 'prev_month') {
+    start = new Date(now.getFullYear(), now.getMonth() - 1, 1);
+    end = new Date(now.getFullYear(), now.getMonth(), 0);
+  }
+
+  const fromEl = document.getElementById('pdf-export-date-from');
+  const toEl = document.getElementById('pdf-export-date-to');
+  if (fromEl) fromEl.value = _formatIsoDateLocal(start);
+  if (toEl) toEl.value = _formatIsoDateLocal(end);
+
+  clearHaccpPdfPresetHighlight();
+  const activeBtn = document.querySelector(`.pdf-preset-btn[data-pdf-preset="${preset}"]`);
+  if (activeBtn) {
+    activeBtn.className = 'pdf-preset-btn px-3 py-2 rounded-xl text-xs font-bold border-2 border-slate-900 bg-slate-900 text-white transition-all cursor-pointer shadow-xs';
+  }
+}
+
+async function executeHaccpPdfExport(openInline = false) {
+  if (!currentUser || !currentUser.is_admin) {
+    showToast('Esportazione PDF riservata esclusivamente all\'amministratore.', 'error');
+    return;
+  }
+
+  const section = document.getElementById('pdf-export-section-key')?.value;
+  const dateFrom = document.getElementById('pdf-export-date-from')?.value;
+  const dateTo = document.getElementById('pdf-export-date-to')?.value;
+
+  if (!section || !dateFrom || !dateTo) {
+    showToast('Seleziona correttamente le date Dal e Al.', 'error');
+    return;
+  }
+  if (dateFrom > dateTo) {
+    showToast('La data iniziale ("Dal") non può essere successiva alla data finale ("Al").', 'error');
+    return;
+  }
+
+  const btnPrint = document.getElementById('btn-pdf-open-print');
+  const btnDown = document.getElementById('btn-pdf-download');
+  if (btnPrint) btnPrint.disabled = true;
+  if (btnDown) btnDown.disabled = true;
+
+  try {
+    const params = new URLSearchParams({
+      sede_id: String(activeVenueId || 1),
+      section: section,
+      date_from: dateFrom,
+      date_to: dateTo,
+      inline: openInline ? 'true' : 'false'
+    });
+
+    const res = await authFetch(`/api/haccp/export/pdf?${params.toString()}`);
+    if (!res.ok) {
+      let msg = 'Errore durante la generazione del PDF.';
+      try {
+        const err = await res.json();
+        if (err.detail) msg = err.detail;
+      } catch (_) {}
+      throw new Error(msg);
+    }
+
+    const blob = await res.blob();
+    const filename = res.headers.get('X-Filename') || `HACCP_${section}_${dateFrom}_${dateTo}.pdf`;
+    const blobUrl = window.URL.createObjectURL(blob);
+
+    if (openInline) {
+      const win = window.open(blobUrl, '_blank');
+      if (!win) {
+        // Fallback se il popup è bloccato: avvia download diretto
+        const a = document.createElement('a');
+        a.href = blobUrl;
+        a.download = filename;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        showToast('PDF scaricato (apri il file per stampare).', 'success');
+      } else {
+        showToast('PDF aperto in una nuova scheda pronto per la stampa!', 'success');
+      }
+    } else {
+      const a = document.createElement('a');
+      a.href = blobUrl;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      showToast(`PDF scaricato: ${filename}`, 'success');
+    }
+
+    setTimeout(() => window.URL.revokeObjectURL(blobUrl), 60000);
+    closeModal('modal-export-haccp-pdf');
+  } catch (err) {
+    console.error('Errore esportazione PDF HACCP:', err);
+    showToast(err.message || 'Errore durante la generazione del PDF.', 'error');
+  } finally {
+    if (btnPrint) btnPrint.disabled = false;
+    if (btnDown) btnDown.disabled = false;
+  }
+}

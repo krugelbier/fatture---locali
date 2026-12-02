@@ -1,6 +1,7 @@
 # HACCP API Routes (Etichette, Temperature Frigo, Cambio Olio, Pulizia Cappa, Pulizie Generali, Monitoraggio Infestanti, Avvisi)
 import json
 from fastapi import APIRouter, HTTPException, Depends, Query
+from fastapi.responses import Response
 from pydantic import BaseModel, Field
 from typing import List, Optional, Dict, Any
 from datetime import datetime, date, timedelta
@@ -8,6 +9,7 @@ from app.database import get_db
 from app.routes.auth import get_current_user
 from app.services.auth_service import user_has_permission
 from app.services.haccp_service import HaccpService
+from app.services.haccp_pdf_service import build_haccp_section_pdf, _fmt_date, _fmt_datetime
 
 router = APIRouter(prefix="/api/haccp", tags=["HACCP"])
 
@@ -2454,3 +2456,369 @@ def admin_reset_alerts(
         "message": "Tutti i controlli e le pulizie sono stati registrati come eseguiti e conformi.",
         "sedi_aggiornate": sedi_ids
     }
+
+
+# ========================================================
+# 9. ESPORTAZIONE PDF STORICO PER SINGOLA SEZIONE HACCP (SOLO ADMIN)
+# ========================================================
+@router.get("/export/pdf")
+def export_haccp_section_pdf(
+    sede_id: int = Query(...),
+    section: str = Query(...),
+    date_from: Optional[str] = Query(None),
+    date_to: Optional[str] = Query(None),
+    inline: bool = Query(False),
+    user: dict = Depends(get_current_user),
+):
+    """
+    Genera e restituisce un file PDF A4 ufficiale con lo storico delle registrazioni
+    della singola sezione HACCP scelta nell'intervallo di date richiesto.
+    Riservato ESCLUSIVAMENTE all'amministratore (is_admin == 1).
+    """
+    if not user.get("is_admin"):
+        raise HTTPException(
+            status_code=403,
+            detail="Esportazione PDF riservata esclusivamente all'amministratore."
+        )
+
+    sec = (section or "").strip().lower()
+    allowed_sections = {
+        "temp", "oil", "hood",
+        "cleaning_walls", "cleaning_windows", "cleaning_warehouse", "cleaning_pantry",
+        "pests", "furniture",
+        "bar_temp", "bar_cleaning", "bar_furniture",
+    }
+    if sec not in allowed_sections:
+        raise HTTPException(status_code=400, detail=f"Sezione HACCP non valida per l'esportazione PDF: '{sec}'.")
+
+    today = datetime.now().date()
+    d_to = (date_to or today.strftime("%Y-%m-%d")).strip()[:10]
+    d_from = (date_from or (today - timedelta(days=30)).strftime("%Y-%m-%d")).strip()[:10]
+
+    # Valida formato YYYY-MM-DD
+    try:
+        dt_from = datetime.strptime(d_from, "%Y-%m-%d").date()
+        dt_to = datetime.strptime(d_to, "%Y-%m-%d").date()
+    except ValueError:
+        raise HTTPException(status_code=400, detail="Formato date non valido. Utilizzare YYYY-MM-DD.")
+    if dt_from > dt_to:
+        dt_from, dt_to = dt_to, dt_from
+        d_from, d_to = dt_from.strftime("%Y-%m-%d"), dt_to.strftime("%Y-%m-%d")
+
+    conn = get_db()
+    cursor = conn.cursor()
+    cursor.execute("SELECT * FROM sedi WHERE id = ?", (sede_id,))
+    sede_row = cursor.fetchone()
+    venue_info = dict(sede_row) if sede_row else {"id": sede_id, "nome": f"Sede {sede_id}", "codice": f"S{sede_id}"}
+    venue_slug = (venue_info.get("codice") or f"Sede{sede_id}").upper()
+    generated_by = user.get("nome_completo") or user.get("username") or "Amministratore"
+
+    section_title = ""
+    area_label = "AREA CUCINA"
+    accent_hex = "#047857" # emerald-700
+    subtitle_note = ""
+    headers: List[str] = []
+    rows_out: List[List[Any]] = []
+    col_widths_mm: List[float] = []
+    summary_items: List[Any] = []
+    file_slug = sec
+
+    if sec in ("temp", "bar_temp"):
+        is_bar = (sec == "bar_temp")
+        area_val = "bar" if is_bar else "cucina"
+        section_title = "Temperature Frigoriferi Bar" if is_bar else "Temperature Frigoriferi Cucina"
+        area_label = "AREA BAR" if is_bar else "AREA CUCINA"
+        accent_hex = "#0e7490" if is_bar else "#0369a1"
+        subtitle_note = "Controllo giornaliero temperature frigoriferi positivi (+4°C) e freezer (-18°C)."
+        file_slug = "Temperature_Bar" if is_bar else "Temperature_Cucina"
+
+        cursor.execute("""
+            SELECT t.data_controllo, t.ora_controllo, t.temperatura, t.esito, t.operatore, t.azione_correttiva,
+                   f.nome as frigo_nome, f.temperatura_target
+            FROM haccp_temperature t
+            JOIN haccp_frigoriferi f ON t.frigorifero_id = f.id
+            WHERE t.sede_id = ? AND COALESCE(f.area, 'cucina') = ?
+              AND t.data_controllo >= ? AND t.data_controllo <= ?
+            ORDER BY t.data_controllo DESC, t.ora_controllo DESC, t.id DESC
+        """, (sede_id, area_val, d_from, d_to))
+        recs = [dict(r) for r in cursor.fetchall()]
+
+        tot = len(recs)
+        tot_c = sum(1 for r in recs if r.get("esito") == "CONFORME")
+        tot_nc = tot - tot_c
+        summary_items = [
+            ("Totale rilevazioni", str(tot)),
+            ("Conformi (C)", str(tot_c)),
+            ("Non Conformi (NC)", str(tot_nc)),
+        ]
+        headers = ["Data & Ora", "Frigorifero / Freezer", "Target", "Rilevata", "Esito", "Operatore", "Azione Correttiva"]
+        col_widths_mm = [27, 42, 16, 17, 15, 29, 36]
+        for r in recs:
+            is_c = r.get("esito") == "CONFORME"
+            t_target = r.get("temperatura_target")
+            target_str = f"{'+' if t_target > 0 else ''}{float(t_target):.1f}°C" if t_target is not None else "-"
+            temp_val = float(r["temperatura"])
+            temp_str = f"{'+' if temp_val > 0 else ''}{temp_val:.1f}°C"
+            rows_out.append([
+                _fmt_datetime(r["data_controllo"], r["ora_controllo"]),
+                {"text": r["frigo_nome"], "bold": True},
+                {"text": target_str, "align": "center"},
+                {"text": temp_str, "bold": True, "align": "center", "color": "#047857" if is_c else "#be123c"},
+                {"text": "C" if is_c else "NC", "bold": True, "align": "center", "color": "#047857" if is_c else "#be123c"},
+                r.get("operatore") or "-",
+                r.get("azione_correttiva") or "-",
+            ])
+
+    elif sec == "oil":
+        section_title = "Cambio Olio Friggitrici"
+        area_label = "AREA CUCINA"
+        accent_hex = "#b45309"
+        subtitle_note = "Registro sostituzioni olio friggitrici (cadenza settimanale / max 7 giorni)."
+        file_slug = "Cambio_Olio_Friggitrici"
+
+        cursor.execute("""
+            SELECT o.data_cambio, o.ora_cambio, o.operatore, o.note, fg.nome as friggitrice_nome
+            FROM haccp_cambio_olio o
+            JOIN haccp_friggitrici fg ON o.friggitrice_id = fg.id
+            WHERE o.sede_id = ? AND o.data_cambio >= ? AND o.data_cambio <= ?
+            ORDER BY o.data_cambio DESC, o.ora_cambio DESC, o.id DESC
+        """, (sede_id, d_from, d_to))
+        recs = [dict(r) for r in cursor.fetchall()]
+
+        summary_items = [
+            ("Totale cambi olio", str(len(recs))),
+            ("Cadenza prevista", "Ogni 7 giorni"),
+        ]
+        headers = ["Data & Ora", "Friggitrice", "Operatore", "Note / Dettagli"]
+        col_widths_mm = [32, 42, 42, 66]
+        for r in recs:
+            rows_out.append([
+                _fmt_datetime(r["data_cambio"], r["ora_cambio"]),
+                {"text": r["friggitrice_nome"], "bold": True},
+                r.get("operatore") or "-",
+                r.get("note") or "-",
+            ])
+
+    elif sec == "hood":
+        section_title = "Pulizia Cappa di Aspirazione"
+        area_label = "AREA CUCINA"
+        accent_hex = "#4338ca"
+        subtitle_note = "Registro settimanale sgrassaggio filtri e pulizia cappa aspirazione fumi."
+        file_slug = "Pulizia_Cappa"
+
+        cursor.execute("""
+            SELECT data_pulizia, ora_pulizia, anno, settimana_numero, data_inizio_settimana, data_fine_settimana, operatore, note
+            FROM haccp_pulizia_cappa
+            WHERE sede_id = ? AND data_pulizia >= ? AND data_pulizia <= ?
+            ORDER BY data_pulizia DESC, ora_pulizia DESC, id DESC
+        """, (sede_id, d_from, d_to))
+        recs = [dict(r) for r in cursor.fetchall()]
+
+        summary_items = [
+            ("Totale pulizie cappa", str(len(recs))),
+            ("Cadenza prevista", "Settimanale (7 giorni)"),
+        ]
+        headers = ["Data & Ora", "Settimana ISO", "Operatore", "Note / Prodotti"]
+        col_widths_mm = [32, 44, 40, 66]
+        for r in recs:
+            sett_txt = f"Sett. {r['settimana_numero']}/{r['anno']}"
+            if r.get("data_inizio_settimana") and r.get("data_fine_settimana"):
+                sett_txt += f" ({_fmt_date(r['data_inizio_settimana'])} - {_fmt_date(r['data_fine_settimana'])})"
+            rows_out.append([
+                _fmt_datetime(r["data_pulizia"], r["ora_pulizia"]),
+                sett_txt,
+                r.get("operatore") or "-",
+                r.get("note") or "-",
+            ])
+
+    elif sec in ("cleaning_walls", "cleaning_windows", "cleaning_warehouse", "cleaning_pantry"):
+        cfg_map = {
+            "cleaning_walls": ("muri", "Pulizia Muri e Pareti", "Mensile (1 mese)", "#6d28d9", "Pulizia_Muri"),
+            "cleaning_windows": ("vetri", "Pulizia Vetri e Infissi", "Mensile (1 mese)", "#1d4ed8", "Pulizia_Vetri"),
+            "cleaning_warehouse": ("magazzino", "Pulizia Magazzino e Scorte", "Settimanale (7 giorni)", "#0f766e", "Pulizia_Magazzino"),
+            "cleaning_pantry": ("dispensa", "Pulizia Dispensa", "Settimanale (7 giorni)", "#b45309", "Pulizia_Dispensa"),
+        }
+        tipo_db, section_title, cadenza_lbl, accent_hex, file_slug = cfg_map[sec]
+        area_label = "AREA CUCINA"
+        subtitle_note = f"Registro sanificazione periodica - cadenza {cadenza_lbl.lower()}."
+
+        cursor.execute("""
+            SELECT data_esecuzione, ora_esecuzione, operatore, prossima_scadenza, note
+            FROM haccp_pulizie
+            WHERE sede_id = ? AND tipo_pulizia = ? AND data_esecuzione >= ? AND data_esecuzione <= ?
+            ORDER BY data_esecuzione DESC, ora_esecuzione DESC, id DESC
+        """, (sede_id, tipo_db, d_from, d_to))
+        recs = [dict(r) for r in cursor.fetchall()]
+
+        summary_items = [
+            ("Totale interventi", str(len(recs))),
+            ("Cadenza prevista", cadenza_lbl),
+        ]
+        headers = ["Data & Ora", "Operatore", "Prossima Scadenza", "Note / Prodotti Utilizzati"]
+        col_widths_mm = [34, 44, 30, 74]
+        for r in recs:
+            rows_out.append([
+                _fmt_datetime(r["data_esecuzione"], r["ora_esecuzione"]),
+                {"text": r.get("operatore") or "-", "bold": True},
+                {"text": _fmt_date(r.get("prossima_scadenza")), "align": "center", "color": "#047857", "bold": True},
+                r.get("note") or "-",
+            ])
+
+    elif sec == "pests":
+        section_title = "Monitoraggio Infestanti"
+        area_label = "AREA CUCINA"
+        accent_hex = "#be123c"
+        subtitle_note = "Controllo periodico mensile infestanti (8 voci di verifica HACCP)."
+        file_slug = "Monitoraggio_Infestanti"
+
+        cursor.execute("""
+            SELECT data_controllo, ora_controllo, operatore, has_presenze, risposte_json, note_generali, prossima_scadenza
+            FROM haccp_infestanti
+            WHERE sede_id = ? AND data_controllo >= ? AND data_controllo <= ?
+            ORDER BY data_controllo DESC, ora_controllo DESC, id DESC
+        """, (sede_id, d_from, d_to))
+        recs = [dict(r) for r in cursor.fetchall()]
+
+        tot_pres = sum(1 for r in recs if r.get("has_presenze"))
+        summary_items = [
+            ("Totale verifiche", str(len(recs))),
+            ("Esiti regolari", str(len(recs) - tot_pres)),
+            ("Con segnalazioni", str(tot_pres)),
+        ]
+        headers = ["Data & Ora", "Esito", "Dettaglio Verifica / Segnalazioni", "Operatore", "Prossima Scad."]
+        col_widths_mm = [28, 22, 74, 32, 26]
+        for r in recs:
+            has_p = bool(r.get("has_presenze"))
+            detail_parts = []
+            try:
+                risposte = json.loads(r.get("risposte_json") or "[]")
+            except Exception:
+                risposte = []
+            if has_p and risposte:
+                pres_list = []
+                for item in risposte:
+                    es = str(item.get("esito") or "").upper()
+                    if es == "PRESENZA":
+                        v_name = item.get("voce") or item.get("nome") or "Voce"
+                        zona = item.get("zona") or ""
+                        note_i = item.get("note") or ""
+                        extra = " - ".join([x for x in [zona, note_i] if x])
+                        pres_list.append(f"{v_name}" + (f" ({extra})" if extra else ""))
+                if pres_list:
+                    detail_parts.append("Presenze rilevate: " + "; ".join(pres_list))
+            else:
+                detail_parts.append("Tutte le 8 voci regolari (nessuna presenza rilevata)")
+
+            if r.get("note_generali"):
+                detail_parts.append(f"Note: {r['note_generali']}")
+
+            rows_out.append([
+                _fmt_datetime(r["data_controllo"], r["ora_controllo"]),
+                {
+                    "text": "SEGNALAZIONE" if has_p else "REGOLARE",
+                    "bold": True,
+                    "align": "center",
+                    "color": "#be123c" if has_p else "#047857",
+                },
+                " | ".join(detail_parts),
+                r.get("operatore") or "-",
+                {"text": _fmt_date(r.get("prossima_scadenza")), "align": "center"},
+            ])
+
+    elif sec in ("furniture", "bar_furniture"):
+        is_bar = (sec == "bar_furniture")
+        area_val = "bar" if is_bar else "cucina"
+        section_title = "Pulizia Mobili Bar" if is_bar else "Pulizia Mobili Cucina"
+        area_label = "AREA BAR" if is_bar else "AREA CUCINA"
+        accent_hex = "#7e22ce"
+        subtitle_note = "Registro sanificazione settimanale (7 giorni) mobili e piani numerati."
+        file_slug = "Pulizia_Mobili_Bar" if is_bar else "Pulizia_Mobili_Cucina"
+
+        cursor.execute("""
+            SELECT p.data_pulizia, p.ora_pulizia, p.operatore, p.note, m.codice, m.nome as mobile_nome
+            FROM haccp_pulizia_mobili p
+            JOIN haccp_mobili m ON p.mobile_id = m.id
+            WHERE p.sede_id = ? AND COALESCE(m.area, 'cucina') = ?
+              AND p.data_pulizia >= ? AND p.data_pulizia <= ?
+            ORDER BY p.data_pulizia DESC, p.ora_pulizia DESC, p.id DESC
+        """, (sede_id, area_val, d_from, d_to))
+        recs = [dict(r) for r in cursor.fetchall()]
+
+        distinct_mob = len(set(r["codice"] for r in recs))
+        summary_items = [
+            ("Totale pulizie mobili", str(len(recs))),
+            ("Mobili sanificati", str(distinct_mob)),
+            ("Cadenza prevista", "Ogni 7 giorni"),
+        ]
+        headers = ["Data & Ora", "Codice", "Mobile / Piano di Lavoro", "Operatore", "Note / Prodotti"]
+        col_widths_mm = [30, 18, 50, 34, 50]
+        for r in recs:
+            rows_out.append([
+                _fmt_datetime(r["data_pulizia"], r["ora_pulizia"]),
+                {"text": r.get("codice") or "-", "bold": True, "align": "center", "color": "#6b21a8"},
+                {"text": r.get("mobile_nome") or "-", "bold": True},
+                r.get("operatore") or "-",
+                r.get("note") or "-",
+            ])
+
+    elif sec == "bar_cleaning":
+        section_title = "Pulizie del Bar"
+        area_label = "AREA BAR"
+        accent_hex = "#d97706"
+        subtitle_note = "Registro settimanale (7 giorni) attrezzature, vetrine e zone Bar."
+        file_slug = "Pulizie_Bar"
+
+        bar_keys = list(BAR_CLEANING_MAP.keys())
+        placeholders = ",".join(["?"] * len(bar_keys))
+        cursor.execute(f"""
+            SELECT tipo_pulizia, data_esecuzione, ora_esecuzione, operatore, prossima_scadenza, note
+            FROM haccp_pulizie
+            WHERE sede_id = ? AND tipo_pulizia IN ({placeholders})
+              AND data_esecuzione >= ? AND data_esecuzione <= ?
+            ORDER BY data_esecuzione DESC, ora_esecuzione DESC, id DESC
+        """, [sede_id] + bar_keys + [d_from, d_to])
+        recs = [dict(r) for r in cursor.fetchall()]
+
+        summary_items = [
+            ("Totale pulizie Bar", str(len(recs))),
+            ("Attività monitorate", "7 (cadenza 7 giorni)"),
+        ]
+        headers = ["Data & Ora", "Attività / Zona Bar", "Operatore", "Prossima Scad.", "Note / Prodotti"]
+        col_widths_mm = [29, 50, 32, 25, 46]
+        for r in recs:
+            cfg = BAR_CLEANING_MAP.get(r["tipo_pulizia"], {})
+            rows_out.append([
+                _fmt_datetime(r["data_esecuzione"], r["ora_esecuzione"]),
+                {"text": cfg.get("nome", r["tipo_pulizia"]), "bold": True},
+                r.get("operatore") or "-",
+                {"text": _fmt_date(r.get("prossima_scadenza")), "align": "center", "color": "#047857", "bold": True},
+                r.get("note") or "-",
+            ])
+
+    conn.close()
+
+    pdf_bytes = build_haccp_section_pdf(
+        section_title=section_title,
+        area_label=area_label,
+        venue_info=venue_info,
+        date_from=d_from,
+        date_to=d_to,
+        generated_by=generated_by,
+        headers=headers,
+        rows=rows_out,
+        col_widths_mm=col_widths_mm,
+        summary_items=summary_items,
+        accent_hex=accent_hex,
+        subtitle_note=subtitle_note,
+    )
+
+    filename = f"HACCP_{file_slug}_{venue_slug}_{d_from}_{d_to}.pdf"
+    disposition = "inline" if inline else "attachment"
+    return Response(
+        content=pdf_bytes,
+        media_type="application/pdf",
+        headers={
+            "Content-Disposition": f'{disposition}; filename="{filename}"',
+            "X-Filename": filename,
+        },
+    )
