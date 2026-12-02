@@ -2411,11 +2411,37 @@ def get_haccp_alerts(
 
 
 # ========================================================
-# 8. RESET RAPIDO CONTROLLI SCADUTI HACCP (SOLO ADMIN)
+# 8. RESET SELETTIVO SCADENZE & CANCELLAZIONE STORICI HACCP (SOLO ADMIN)
 # ========================================================
+ALL_ADMIN_HACCP_SECTIONS = [
+    "temp",
+    "oil",
+    "hood",
+    "cleaning_walls",
+    "cleaning_windows",
+    "cleaning_warehouse",
+    "cleaning_pantry",
+    "pests",
+    "furniture",
+    "labels",
+    "bar_temp",
+    "bar_cleaning",
+    "bar_furniture",
+]
+ALL_ADMIN_HACCP_SECTIONS_SET = set(ALL_ADMIN_HACCP_SECTIONS)
+
+
 class AdminResetAlertsRequest(BaseModel):
     sede_id: int
     both_sedi: Optional[bool] = False
+    sections: Optional[List[str]] = None  # None = resetta tutte le sezioni
+
+
+class AdminClearHistoryRequest(BaseModel):
+    sede_id: int
+    both_sedi: Optional[bool] = False
+    sections: List[str]
+
 
 @router.post("/admin-reset-alerts")
 def admin_reset_alerts(
@@ -2425,21 +2451,24 @@ def admin_reset_alerts(
     """
     Funzionalità riservata esclusivamente all'amministratore (is_admin == 1).
     Inserisce registrazioni valide, conformi e aggiornate alla data/ora corrente
-    per tutte le attività HACCP soggette ad avviso di scadenza per il locale indicato
-    (o per entrambi i locali se richiesto):
-    - Pulizia cappa
-    - Controllo temperatura per tutti i frigoriferi attivi (valore target conforme)
-    - Cambio olio per tutte le friggitrici attive
-    - Pulizie generali (muri, vetri, magazzino) con relative scadenze corrette
-    - Scheda monitoraggio infestanti (tutte le 8 voci conformi/assenti)
-    In questo modo tutti i banner di avviso di scadenza vengono azzerati e tutte
-    le sezioni risultano 'IN REGOLA' ed 'ESEGUITE'.
+    (senza note automatiche) per le sezioni selezionate (o tutte se sections è None)
+    del locale indicato (o di entrambi i locali se richiesto).
     """
     if not user.get("is_admin"):
         raise HTTPException(
             status_code=403,
             detail="Operazione riservata esclusivamente all'amministratore."
         )
+
+    if req.sections is None:
+        selected = set(ALL_ADMIN_HACCP_SECTIONS)
+    else:
+        selected = {s.strip() for s in req.sections if s and s.strip() in ALL_ADMIN_HACCP_SECTIONS_SET}
+        if not selected:
+            raise HTTPException(
+                status_code=400,
+                detail="Seleziona almeno una sezione valida da resettare."
+            )
 
     conn = get_db()
     cursor = conn.cursor()
@@ -2456,112 +2485,305 @@ def admin_reset_alerts(
 
     for s_id in sedi_ids:
         # 1. Pulizia Cappa (nessuna nota automatica)
-        year, week, mon_str, sun_str = HaccpService.get_current_iso_week(now.date())
-        cursor.execute("""
-            INSERT INTO haccp_pulizia_cappa (
-                sede_id, anno, settimana_numero, data_inizio_settimana,
-                data_fine_settimana, data_pulizia, ora_pulizia, operatore, note
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL)
-        """, (s_id, year, week, mon_str, sun_str, today_str, now_time_str, operatore_str))
-
-        # 2. Controllo Frigoriferi (tutti i frigoriferi attivi per questa sede)
-        cursor.execute("""
-            SELECT id, nome, temperatura_target, temperatura_min, temperatura_max
-            FROM haccp_frigoriferi
-            WHERE sede_id = ? AND is_active = 1
-        """, (s_id,))
-        frigos = cursor.fetchall()
-        for fr in frigos:
-            fr_dict = dict(fr)
-            t_target = fr_dict.get("temperatura_target")
-            if t_target is not None:
-                t_val = round(float(t_target), 1)
-            else:
-                t_max = fr_dict.get("temperatura_max")
-                t_val = round(float(t_max), 1) if t_max is not None else 4.0
+        if "hood" in selected:
+            year, week, mon_str, sun_str = HaccpService.get_current_iso_week(now.date())
             cursor.execute("""
-                INSERT INTO haccp_temperature (sede_id, frigorifero_id, data_controllo, ora_controllo, temperatura, operatore, esito, azione_correttiva)
-                VALUES (?, ?, ?, ?, ?, ?, 'CONFORME', NULL)
-            """, (s_id, fr_dict["id"], today_str, now_time_str, t_val, operatore_str))
+                INSERT INTO haccp_pulizia_cappa (
+                    sede_id, anno, settimana_numero, data_inizio_settimana,
+                    data_fine_settimana, data_pulizia, ora_pulizia, operatore, note
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL)
+            """, (s_id, year, week, mon_str, sun_str, today_str, now_time_str, operatore_str))
+
+        # 2a. Controllo Frigoriferi CUCINA (solo area cucina)
+        if "temp" in selected:
+            cursor.execute("""
+                SELECT id, nome, temperatura_target, temperatura_min, temperatura_max
+                FROM haccp_frigoriferi
+                WHERE sede_id = ? AND is_active = 1 AND COALESCE(area, 'cucina') = 'cucina'
+            """, (s_id,))
+            for fr in cursor.fetchall():
+                fr_dict = dict(fr)
+                t_target = fr_dict.get("temperatura_target")
+                if t_target is not None:
+                    t_val = round(float(t_target), 1)
+                else:
+                    t_max = fr_dict.get("temperatura_max")
+                    t_val = round(float(t_max), 1) if t_max is not None else 4.0
+                cursor.execute("""
+                    INSERT INTO haccp_temperature (sede_id, frigorifero_id, data_controllo, ora_controllo, temperatura, operatore, esito, azione_correttiva)
+                    VALUES (?, ?, ?, ?, ?, ?, 'CONFORME', NULL)
+                """, (s_id, fr_dict["id"], today_str, now_time_str, t_val, operatore_str))
+
+        # 2b. Controllo Frigoriferi BAR (solo area bar)
+        if "bar_temp" in selected:
+            cursor.execute("""
+                SELECT id, nome, temperatura_target, temperatura_min, temperatura_max
+                FROM haccp_frigoriferi
+                WHERE sede_id = ? AND is_active = 1 AND area = 'bar'
+            """, (s_id,))
+            for fr in cursor.fetchall():
+                fr_dict = dict(fr)
+                t_target = fr_dict.get("temperatura_target")
+                if t_target is not None:
+                    t_val = round(float(t_target), 1)
+                else:
+                    t_max = fr_dict.get("temperatura_max")
+                    t_val = round(float(t_max), 1) if t_max is not None else 4.0
+                cursor.execute("""
+                    INSERT INTO haccp_temperature (sede_id, frigorifero_id, data_controllo, ora_controllo, temperatura, operatore, esito, azione_correttiva)
+                    VALUES (?, ?, ?, ?, ?, ?, 'CONFORME', NULL)
+                """, (s_id, fr_dict["id"], today_str, now_time_str, t_val, operatore_str))
 
         # 3. Cambio Olio Friggitrici (nessuna nota automatica)
-        cursor.execute("""
-            SELECT id, nome
-            FROM haccp_friggitrici
-            WHERE sede_id = ? AND is_active = 1
-        """, (s_id,))
-        fryers = cursor.fetchall()
-        for fg in fryers:
+        if "oil" in selected:
             cursor.execute("""
-                INSERT INTO haccp_cambio_olio (sede_id, friggitrice_id, data_cambio, ora_cambio, operatore, note)
-                VALUES (?, ?, ?, ?, ?, NULL)
-            """, (s_id, fg["id"], today_str, now_time_str, operatore_str))
+                SELECT id, nome
+                FROM haccp_friggitrici
+                WHERE sede_id = ? AND is_active = 1
+            """, (s_id,))
+            for fg in cursor.fetchall():
+                cursor.execute("""
+                    INSERT INTO haccp_cambio_olio (sede_id, friggitrice_id, data_cambio, ora_cambio, operatore, note)
+                    VALUES (?, ?, ?, ?, ?, NULL)
+                """, (s_id, fg["id"], today_str, now_time_str, operatore_str))
 
-        # 4. Pulizie Generali Cucina (muri, vetri, magazzino, dispensa) + Pulizie Bar attive per sede - nessuna nota automatica
-        for tipo_p in ["muri", "vetri", "magazzino", "dispensa"]:
-            if tipo_p in ("muri", "vetri"):
-                next_scad = HaccpService.add_calendar_month(now).date().isoformat()
-            else:
-                next_scad = (now + timedelta(days=7)).date().isoformat()
-            cursor.execute("""
-                INSERT INTO haccp_pulizie (sede_id, tipo_pulizia, data_esecuzione, ora_esecuzione, operatore, note, prossima_scadenza)
-                VALUES (?, ?, ?, ?, ?, NULL, ?)
-            """, (s_id, tipo_p, today_str, now_time_str, operatore_str, next_scad))
+        # 4a. Pulizie Generali Cucina (muri, vetri, magazzino, dispensa)
+        cleaning_section_map = {
+            "cleaning_walls": "muri",
+            "cleaning_windows": "vetri",
+            "cleaning_warehouse": "magazzino",
+            "cleaning_pantry": "dispensa",
+        }
+        for sec_key, tipo_p in cleaning_section_map.items():
+            if sec_key in selected:
+                if tipo_p in ("muri", "vetri"):
+                    next_scad = HaccpService.add_calendar_month(now).date().isoformat()
+                else:
+                    next_scad = (now + timedelta(days=7)).date().isoformat()
+                cursor.execute("""
+                    INSERT INTO haccp_pulizie (sede_id, tipo_pulizia, data_esecuzione, ora_esecuzione, operatore, note, prossima_scadenza)
+                    VALUES (?, ?, ?, ?, ?, NULL, ?)
+                """, (s_id, tipo_p, today_str, now_time_str, operatore_str, next_scad))
 
-        for bar_cfg in _get_bar_cleaning_items(cursor, s_id, active_only=True):
-            next_scad = (now + timedelta(days=bar_cfg["cadenza_giorni"])).date().isoformat()
-            cursor.execute("""
-                INSERT INTO haccp_pulizie (sede_id, tipo_pulizia, data_esecuzione, ora_esecuzione, operatore, note, prossima_scadenza)
-                VALUES (?, ?, ?, ?, ?, NULL, ?)
-            """, (s_id, bar_cfg["key"], today_str, now_time_str, operatore_str, next_scad))
+        # 4b. Pulizie Bar attive per sede
+        if "bar_cleaning" in selected:
+            for bar_cfg in _get_bar_cleaning_items(cursor, s_id, active_only=True):
+                next_scad = (now + timedelta(days=bar_cfg["cadenza_giorni"])).date().isoformat()
+                cursor.execute("""
+                    INSERT INTO haccp_pulizie (sede_id, tipo_pulizia, data_esecuzione, ora_esecuzione, operatore, note, prossima_scadenza)
+                    VALUES (?, ?, ?, ?, ?, NULL, ?)
+                """, (s_id, bar_cfg["key"], today_str, now_time_str, operatore_str, next_scad))
 
         # 5. Monitoraggio Infestanti (nessuna nota automatica)
-        voci_standard = [
-            {"id": 1, "nome": "Stato visivo locali e pertinenze", "esito": "CONFORME"},
-            {"id": 2, "nome": "Presenza roditori (escrementi, tracce)", "esito": "ASSENTE"},
-            {"id": 3, "nome": "Presenza insetti striscianti (blatte, formiche)", "esito": "ASSENTE"},
-            {"id": 4, "nome": "Presenza insetti volanti (mosche, moscerini)", "esito": "ASSENTE"},
-            {"id": 5, "nome": "Integrità zanzariere e barriere antintrusione", "esito": "CONFORME"},
-            {"id": 6, "nome": "Controllo trappole a luce UV / piastre collanti", "esito": "CONFORME"},
-            {"id": 7, "nome": "Controllo erogatori esche esterne (se presenti)", "esito": "CONFORME"},
-            {"id": 8, "nome": "Chiusura ermetica contenitori rifiuti e farine", "esito": "CONFORME"}
-        ]
-        prossima_scad_pests = HaccpService.add_calendar_month(now).date().isoformat()
-        cursor.execute("""
-            INSERT INTO haccp_infestanti (sede_id, data_controllo, ora_controllo, operatore, has_presenze, risposte_json, note_generali, prossima_scadenza)
-            VALUES (?, ?, ?, ?, 0, ?, NULL, ?)
-        """, (s_id, today_str, now_time_str, operatore_str, json.dumps(voci_standard), prossima_scad_pests))
-
-        # 6. Pulizia Mobili & Piani di Lavoro (tutti i mobili attivi per questa sede - nessuna nota automatica)
-        cursor.execute("""
-            SELECT id, codice, nome
-            FROM haccp_mobili
-            WHERE sede_id = ? AND is_active = 1
-        """, (s_id,))
-        for mb in cursor.fetchall():
+        if "pests" in selected:
+            voci_standard = [
+                {"id": 1, "nome": "Stato visivo locali e pertinenze", "esito": "CONFORME"},
+                {"id": 2, "nome": "Presenza roditori (escrementi, tracce)", "esito": "ASSENTE"},
+                {"id": 3, "nome": "Presenza insetti striscianti (blatte, formiche)", "esito": "ASSENTE"},
+                {"id": 4, "nome": "Presenza insetti volanti (mosche, moscerini)", "esito": "ASSENTE"},
+                {"id": 5, "nome": "Integrità zanzariere e barriere antintrusione", "esito": "CONFORME"},
+                {"id": 6, "nome": "Controllo trappole a luce UV / piastre collanti", "esito": "CONFORME"},
+                {"id": 7, "nome": "Controllo erogatori esche esterne (se presenti)", "esito": "CONFORME"},
+                {"id": 8, "nome": "Chiusura ermetica contenitori rifiuti e farine", "esito": "CONFORME"}
+            ]
+            prossima_scad_pests = HaccpService.add_calendar_month(now).date().isoformat()
             cursor.execute("""
-                INSERT INTO haccp_pulizia_mobili (sede_id, mobile_id, data_pulizia, ora_pulizia, operatore, note)
-                VALUES (?, ?, ?, ?, ?, NULL)
-            """, (s_id, mb["id"], today_str, now_time_str, operatore_str))
+                INSERT INTO haccp_infestanti (sede_id, data_controllo, ora_controllo, operatore, has_presenze, risposte_json, note_generali, prossima_scadenza)
+                VALUES (?, ?, ?, ?, 0, ?, NULL, ?)
+            """, (s_id, today_str, now_time_str, operatore_str, json.dumps(voci_standard), prossima_scad_pests))
+
+        # 6a. Pulizia Mobili CUCINA
+        if "furniture" in selected:
+            cursor.execute("""
+                SELECT id, codice, nome
+                FROM haccp_mobili
+                WHERE sede_id = ? AND is_active = 1 AND COALESCE(area, 'cucina') = 'cucina'
+            """, (s_id,))
+            for mb in cursor.fetchall():
+                cursor.execute("""
+                    INSERT INTO haccp_pulizia_mobili (sede_id, mobile_id, data_pulizia, ora_pulizia, operatore, note)
+                    VALUES (?, ?, ?, ?, ?, NULL)
+                """, (s_id, mb["id"], today_str, now_time_str, operatore_str))
+
+        # 6b. Pulizia Mobili BAR
+        if "bar_furniture" in selected:
+            cursor.execute("""
+                SELECT id, codice, nome
+                FROM haccp_mobili
+                WHERE sede_id = ? AND is_active = 1 AND area = 'bar'
+            """, (s_id,))
+            for mb in cursor.fetchall():
+                cursor.execute("""
+                    INSERT INTO haccp_pulizia_mobili (sede_id, mobile_id, data_pulizia, ora_pulizia, operatore, note)
+                    VALUES (?, ?, ?, ?, ?, NULL)
+                """, (s_id, mb["id"], today_str, now_time_str, operatore_str))
 
         # 7. Reset avvisi scadenza etichette (segna lotti scaduti o in scadenza come CONSUMATO)
-        cursor.execute("""
-            UPDATE haccp_lotti
-            SET stato_scadenza = 'CONSUMATO'
-            WHERE sede_id = ? AND avviso_scadenza = 1 AND stato_scadenza = 'ATTIVO'
-        """, (s_id,))
-        cursor.execute("""
-            UPDATE haccp_etichette
-            SET stato_scadenza = 'CONSUMATO'
-            WHERE sede_id = ? AND avviso_scadenza = 1 AND stato_scadenza = 'ATTIVO'
-        """, (s_id,))
+        if "labels" in selected:
+            cursor.execute("""
+                UPDATE haccp_lotti
+                SET stato_scadenza = 'CONSUMATO'
+                WHERE sede_id = ? AND avviso_scadenza = 1 AND stato_scadenza = 'ATTIVO'
+            """, (s_id,))
+            cursor.execute("""
+                UPDATE haccp_etichette
+                SET stato_scadenza = 'CONSUMATO'
+                WHERE sede_id = ? AND avviso_scadenza = 1 AND stato_scadenza = 'ATTIVO'
+            """, (s_id,))
 
     conn.commit()
     conn.close()
 
+    is_all = len(selected) == len(ALL_ADMIN_HACCP_SECTIONS)
+    msg = (
+        "Tutti i controlli e le pulizie sono stati registrati come eseguiti e conformi."
+        if is_all
+        else f"Reset scadenze completato per {len(selected)} sezioni selezionate."
+    )
     return {
         "success": True,
-        "message": "Tutti i controlli e le pulizie sono stati registrati come eseguiti e conformi.",
+        "message": msg,
+        "sections_reset": sorted(list(selected)),
+        "sedi_aggiornate": sedi_ids
+    }
+
+
+@router.post("/admin-clear-history")
+def admin_clear_history(
+    req: AdminClearHistoryRequest,
+    user: dict = Depends(get_current_user)
+):
+    """
+    Funzionalità riservata esclusivamente all'amministratore (is_admin == 1).
+    Cancella permanentemente le registrazioni storiche delle sole sezioni selezionate
+    per il locale indicato (o per entrambi i locali se richiesto), lasciando intatte
+    tutte le anagrafiche (frigoriferi, friggitrici, mobili, attività bar, prodotti).
+    """
+    if not user.get("is_admin"):
+        raise HTTPException(
+            status_code=403,
+            detail="Operazione riservata esclusivamente all'amministratore."
+        )
+
+    selected = {s.strip() for s in (req.sections or []) if s and s.strip() in ALL_ADMIN_HACCP_SECTIONS_SET}
+    if not selected:
+        raise HTTPException(
+            status_code=400,
+            detail="Seleziona almeno una sezione di cui cancellare lo storico."
+        )
+
+    conn = get_db()
+    cursor = conn.cursor()
+
+    sedi_ids = [req.sede_id]
+    if req.both_sedi:
+        cursor.execute("SELECT id FROM sedi")
+        sedi_ids = [r["id"] for r in cursor.fetchall()]
+
+    deleted_counts: Dict[str, int] = {}
+
+    def _add_deleted(sec_key: str, count: int):
+        deleted_counts[sec_key] = deleted_counts.get(sec_key, 0) + max(0, int(count or 0))
+
+    for s_id in sedi_ids:
+        if "temp" in selected:
+            cursor.execute("""
+                DELETE FROM haccp_temperature
+                WHERE sede_id = ?
+                  AND frigorifero_id IN (
+                      SELECT id FROM haccp_frigoriferi WHERE sede_id = ? AND COALESCE(area, 'cucina') = 'cucina'
+                  )
+            """, (s_id, s_id))
+            _add_deleted("temp", cursor.rowcount)
+
+        if "bar_temp" in selected:
+            cursor.execute("""
+                DELETE FROM haccp_temperature
+                WHERE sede_id = ?
+                  AND frigorifero_id IN (
+                      SELECT id FROM haccp_frigoriferi WHERE sede_id = ? AND area = 'bar'
+                  )
+            """, (s_id, s_id))
+            _add_deleted("bar_temp", cursor.rowcount)
+
+        if "oil" in selected:
+            cursor.execute("DELETE FROM haccp_cambio_olio WHERE sede_id = ?", (s_id,))
+            _add_deleted("oil", cursor.rowcount)
+
+        if "hood" in selected:
+            cursor.execute("DELETE FROM haccp_pulizia_cappa WHERE sede_id = ?", (s_id,))
+            _add_deleted("hood", cursor.rowcount)
+
+        cleaning_del_map = {
+            "cleaning_walls": "muri",
+            "cleaning_windows": "vetri",
+            "cleaning_warehouse": "magazzino",
+            "cleaning_pantry": "dispensa",
+        }
+        for sec_key, tipo_p in cleaning_del_map.items():
+            if sec_key in selected:
+                cursor.execute(
+                    "DELETE FROM haccp_pulizie WHERE sede_id = ? AND tipo_pulizia = ?",
+                    (s_id, tipo_p)
+                )
+                _add_deleted(sec_key, cursor.rowcount)
+
+        if "bar_cleaning" in selected:
+            all_bar_keys = [item["key"] for item in _get_bar_cleaning_items(cursor, s_id, active_only=False)]
+            if all_bar_keys:
+                placeholders = ",".join(["?"] * len(all_bar_keys))
+                cursor.execute(
+                    f"DELETE FROM haccp_pulizie WHERE sede_id = ? AND (tipo_pulizia IN ({placeholders}) OR tipo_pulizia LIKE 'bar_%')",
+                    [s_id] + all_bar_keys
+                )
+            else:
+                cursor.execute(
+                    "DELETE FROM haccp_pulizie WHERE sede_id = ? AND tipo_pulizia LIKE 'bar_%'",
+                    (s_id,)
+                )
+            _add_deleted("bar_cleaning", cursor.rowcount)
+
+        if "pests" in selected:
+            cursor.execute("DELETE FROM haccp_infestanti WHERE sede_id = ?", (s_id,))
+            _add_deleted("pests", cursor.rowcount)
+
+        if "furniture" in selected:
+            cursor.execute("""
+                DELETE FROM haccp_pulizia_mobili
+                WHERE sede_id = ?
+                  AND mobile_id IN (
+                      SELECT id FROM haccp_mobili WHERE sede_id = ? AND COALESCE(area, 'cucina') = 'cucina'
+                  )
+            """, (s_id, s_id))
+            _add_deleted("furniture", cursor.rowcount)
+
+        if "bar_furniture" in selected:
+            cursor.execute("""
+                DELETE FROM haccp_pulizia_mobili
+                WHERE sede_id = ?
+                  AND mobile_id IN (
+                      SELECT id FROM haccp_mobili WHERE sede_id = ? AND area = 'bar'
+                  )
+            """, (s_id, s_id))
+            _add_deleted("bar_furniture", cursor.rowcount)
+
+        if "labels" in selected:
+            cursor.execute("DELETE FROM haccp_etichette WHERE sede_id = ?", (s_id,))
+            cnt_et = max(0, cursor.rowcount)
+            cursor.execute("DELETE FROM haccp_lotti WHERE sede_id = ?", (s_id,))
+            cnt_lot = max(0, cursor.rowcount)
+            _add_deleted("labels", cnt_et + cnt_lot)
+
+    conn.commit()
+    conn.close()
+
+    total_deleted = sum(deleted_counts.values())
+    return {
+        "success": True,
+        "message": f"Storico cancellato per {len(selected)} sezioni ({total_deleted} registrazioni eliminate).",
+        "sections_cleared": sorted(list(selected)),
+        "deleted_counts": deleted_counts,
+        "total_deleted": total_deleted,
         "sedi_aggiornate": sedi_ids
     }
 

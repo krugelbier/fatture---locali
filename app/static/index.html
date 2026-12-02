@@ -814,7 +814,7 @@
       <!-- ======================================================== -->
       <div id="section-haccp-content" class="space-y-6 hidden">
 
-        <!-- BANNER RESET RAPIDO CONTROLLI HACCP (VISIBILE ESCLUSIVAMENTE PER ADMIN) -->
+        <!-- BANNER CONTROLLO AMMINISTRATORE: RESET SELETTIVO SCADENZE & CANCELLAZIONE STORICI -->
         <div id="haccp-admin-reset-container" class="hidden flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 bg-brand-obsidian text-white p-4 rounded-2xl shadow-lg border border-amber-400/35">
           <div class="flex items-center space-x-3.5">
             <div class="w-10 h-10 rounded-xl bg-amber-400/15 text-[#F5C542] flex items-center justify-center flex-shrink-0 text-xl border border-amber-400/30">
@@ -824,14 +824,18 @@
               <div class="flex items-center space-x-2">
                 <span class="text-[10px] font-black uppercase tracking-widest text-[#F5C542] bg-amber-400/10 px-2 py-0.5 rounded-full border border-amber-400/25">Funzione Riservata Admin</span>
               </div>
-              <h4 class="text-sm font-bold text-white mt-0.5">Reset Rapido Scadenze HACCP</h4>
-              <p class="text-xs text-slate-300">Registra automaticamente tutti i controlli come eseguiti e conformi per questo locale, azzerando tutti gli avvisi di scadenza.</p>
+              <h4 class="text-sm font-bold text-white mt-0.5">Gestione Scadenze &amp; Storici HACCP</h4>
+              <p class="text-xs text-slate-300">Resetta gli avvisi di scadenza per singola sezione o tutti insieme, oppure svuota lo storico delle sezioni selezionate.</p>
             </div>
           </div>
-          <div class="flex items-center space-x-2 flex-shrink-0">
+          <div class="flex flex-wrap items-center gap-2 flex-shrink-0">
             <button id="btn-admin-reset-haccp-action" onclick="handleAdminResetHaccp()" class="flex items-center justify-center space-x-2 text-xs font-black btn-brand-gold px-4 py-2.5 rounded-xl transition-all active:scale-95 cursor-pointer whitespace-nowrap">
               <i data-lucide="check-check" class="w-4 h-4"></i>
-              <span>Segna Tutto come Eseguito</span>
+              <span>Reset Scadenze</span>
+            </button>
+            <button id="btn-admin-clear-history-action" onclick="openAdminClearHistoryModal()" class="flex items-center justify-center space-x-2 text-xs font-bold text-rose-200 hover:text-white bg-rose-500/20 hover:bg-rose-600/80 border border-rose-400/40 px-3.5 py-2.5 rounded-xl transition-all active:scale-95 cursor-pointer whitespace-nowrap">
+              <i data-lucide="trash-2" class="w-4 h-4"></i>
+              <span>Cancella Storici</span>
             </button>
           </div>
         </div>
@@ -3403,54 +3407,151 @@
     </div>
   </div>
 
-  <!-- MODALE CONFERMA RESET RAPIDO CONTROLLI HACCP (ADMIN) -->
-  <div id="modal-confirm-admin-reset" class="fixed inset-0 z-50 overflow-y-auto bg-slate-900/60 backdrop-blur-sm flex items-center justify-center hidden p-4">
-    <div class="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-md overflow-hidden animate-in fade-in zoom-in-95 duration-150">
-      <div class="p-4 bg-gradient-to-r from-slate-900 to-indigo-950 text-white flex items-center justify-between">
-        <div class="flex items-center space-x-2.5">
-          <span class="text-2xl">⚡</span>
+  <!-- MODALE RESET SELETTIVO SCADENZE CONTROLLI HACCP (ADMIN) -->
+  <div id="modal-confirm-admin-reset" class="fixed inset-0 z-50 overflow-y-auto bg-slate-900/65 backdrop-blur-sm flex items-center justify-center hidden p-4">
+    <div class="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-2xl overflow-hidden animate-in fade-in zoom-in-95 duration-150 my-auto">
+      <div class="p-4 bg-brand-obsidian border-b border-amber-400/35 text-white flex items-center justify-between">
+        <div class="flex items-center space-x-3">
+          <div class="w-9 h-9 rounded-xl bg-amber-400/15 text-[#F5C542] border border-amber-400/30 flex items-center justify-center text-lg">⚡</div>
           <div>
-            <h3 class="font-bold text-sm text-white">Reset Rapido Scadenze HACCP</h3>
-            <p class="text-[11px] text-amber-300 font-medium" id="reset-modal-venue-name">Krügel – Lavis</p>
+            <span class="text-[10px] font-black uppercase tracking-widest text-[#F5C542] block">HACCP OK &bull; Funzione Riservata Admin</span>
+            <h3 class="font-bold text-base text-white">Reset Scadenze per Sezione</h3>
+            <p class="text-[11px] text-slate-300 font-medium">Locale selezionato: <span id="reset-modal-venue-name" class="text-[#F5C542] font-bold">Krügel – Lavis</span></p>
           </div>
         </div>
-        <button onclick="closeModal('modal-confirm-admin-reset')" class="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-white/10 transition-colors cursor-pointer">
-          <i data-lucide="x" class="w-4 h-4"></i>
+        <button type="button" onclick="closeModal('modal-confirm-admin-reset')" class="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-white/10 transition-colors cursor-pointer">
+          <i data-lucide="x" class="w-5 h-5"></i>
         </button>
       </div>
-      <div class="p-5 space-y-4">
+
+      <div class="p-5 space-y-4 max-h-[72vh] overflow-y-auto">
         <p class="text-xs text-slate-600 leading-relaxed">
-          Vuoi registrare <strong>tutti i controlli e le pulizie</strong> di questa sede come <strong>eseguiti e conformi</strong> alla data e ora attuale?
+          Seleziona quali sezioni di questo locale vuoi resettare come <strong>eseguite e conformi</strong> alla data odierna (azzerando i relativi avvisi di scadenza, senza aggiungere note automatiche):
         </p>
-        <div class="p-3 bg-amber-50 border border-amber-200 rounded-xl text-xs text-amber-900 space-y-1.5">
-          <div class="font-bold flex items-center space-x-1.5 text-amber-950">
-            <i data-lucide="check-circle" class="w-4 h-4 text-amber-600 flex-shrink-0"></i>
-            <span>Verranno azzerati tutti i banner di avviso:</span>
-          </div>
-          <ul class="list-disc list-inside text-[11px] text-amber-800 space-y-0.5 pl-1">
-            <li>Temperature di tutti i frigoriferi attivi (valore target)</li>
-            <li>Cambio olio di tutte le friggitrici attive</li>
-            <li>Pulizia settimanale della cappa</li>
-            <li>Pulizie periodiche (muri, vetri, magazzino)</li>
-            <li>Scheda monitoraggio infestanti (regolare)</li>
-          </ul>
+
+        <!-- Pulsanti selezione rapida -->
+        <div class="flex flex-wrap items-center gap-1.5">
+          <button type="button" onclick="selectAdminResetPreset('all')" class="px-2.5 py-1.5 rounded-lg text-[11px] font-bold bg-amber-100 hover:bg-amber-200 text-amber-950 border border-amber-300 cursor-pointer">Seleziona Tutto</button>
+          <button type="button" onclick="selectAdminResetPreset('cucina')" class="px-2.5 py-1.5 rounded-lg text-[11px] font-bold bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 cursor-pointer">🍳 Solo Cucina</button>
+          <button type="button" onclick="selectAdminResetPreset('bar')" class="px-2.5 py-1.5 rounded-lg text-[11px] font-bold bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 cursor-pointer">☕ Solo Bar</button>
+          <button type="button" id="btn-reset-preset-current" onclick="selectAdminResetPreset('current')" class="hidden px-2.5 py-1.5 rounded-lg text-[11px] font-bold bg-slate-900 hover:bg-slate-800 text-[#F5C542] border border-slate-700 cursor-pointer">Solo sezione aperta</button>
+          <button type="button" onclick="selectAdminResetPreset('none')" class="px-2.5 py-1.5 rounded-lg text-[11px] font-semibold bg-slate-100 hover:bg-slate-200 text-slate-600 border border-slate-200 cursor-pointer">Deseleziona</button>
         </div>
-        
-        <div class="flex items-center space-x-2 pt-1">
+
+        <!-- Sezioni Cucina -->
+        <div class="space-y-2">
+          <div class="text-[11px] font-black uppercase tracking-wider text-emerald-700 flex items-center space-x-1.5">
+            <span>🍳</span>
+            <span>Area HACCP Cucina</span>
+          </div>
+          <div id="admin-reset-sections-cucina" class="grid grid-cols-1 sm:grid-cols-2 gap-2"></div>
+        </div>
+
+        <!-- Sezioni Bar -->
+        <div class="space-y-2 pt-1">
+          <div class="text-[11px] font-black uppercase tracking-wider text-amber-700 flex items-center space-x-1.5">
+            <span>☕</span>
+            <span>Area HACCP Bar</span>
+          </div>
+          <div id="admin-reset-sections-bar" class="grid grid-cols-1 sm:grid-cols-2 gap-2"></div>
+        </div>
+
+        <div class="flex items-center space-x-2 pt-2 border-t border-slate-100">
           <input type="checkbox" id="chk-reset-both-venues" class="w-4 h-4 rounded text-amber-600 border-slate-300 focus:ring-amber-500 cursor-pointer">
           <label for="chk-reset-both-venues" class="text-xs font-semibold text-slate-700 cursor-pointer">
-            Applica contemporaneamente a <strong class="text-slate-900">entrambi i locali</strong> (Lavis & Pergine)
+            Applica contemporaneamente a <strong class="text-slate-900">entrambi i locali</strong> (Lavis &amp; Pergine)
           </label>
         </div>
       </div>
-      <div class="p-3.5 bg-slate-50 border-t border-slate-200 flex items-center justify-end space-x-2.5">
-        <button onclick="closeModal('modal-confirm-admin-reset')" class="px-3.5 py-2 text-xs font-semibold text-slate-600 hover:text-slate-900 bg-white hover:bg-slate-100 border border-slate-200 rounded-xl transition-all cursor-pointer">
-          Annulla
+
+      <div class="p-3.5 bg-slate-50 border-t border-slate-200 flex flex-wrap items-center justify-between gap-2">
+        <span id="reset-selected-count-label" class="text-xs font-semibold text-slate-500">Selezionate: 0</span>
+        <div class="flex items-center space-x-2">
+          <button type="button" onclick="closeModal('modal-confirm-admin-reset')" class="px-3.5 py-2 text-xs font-semibold text-slate-600 hover:text-slate-900 bg-white hover:bg-slate-100 border border-slate-200 rounded-xl transition-all cursor-pointer">
+            Annulla
+          </button>
+          <button type="button" id="btn-modal-confirm-reset-action" onclick="executeAdminResetHaccp()" class="flex items-center space-x-1.5 px-4 py-2 text-xs font-black btn-brand-gold rounded-xl transition-all active:scale-95 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed">
+            <i data-lucide="check-check" class="w-4 h-4"></i>
+            <span id="btn-modal-confirm-reset-label">Resetta Sezioni Selezionate</span>
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODALE CANCELLAZIONE STORICO PER SEZIONE HACCP (SOLO ADMIN) -->
+  <div id="modal-admin-clear-history" class="fixed inset-0 z-50 overflow-y-auto bg-slate-900/70 backdrop-blur-sm flex items-center justify-center hidden p-4">
+    <div class="bg-white rounded-2xl border-2 border-rose-300 shadow-2xl w-full max-w-2xl overflow-hidden animate-in fade-in zoom-in-95 duration-150 my-auto">
+      <div class="p-4 bg-gradient-to-r from-[#0B0C10] via-[#1B1015] to-rose-950 border-b border-rose-500/40 text-white flex items-center justify-between">
+        <div class="flex items-center space-x-3">
+          <div class="w-9 h-9 rounded-xl bg-rose-500/20 text-rose-400 border border-rose-400/40 flex items-center justify-center">
+            <i data-lucide="trash-2" class="w-5 h-5"></i>
+          </div>
+          <div>
+            <span class="text-[10px] font-black uppercase tracking-widest text-rose-300 block">Azione Irreversibile &bull; Solo Admin</span>
+            <h3 class="font-bold text-base text-white">Cancella Storico Sezioni HACCP</h3>
+            <p class="text-[11px] text-slate-300 font-medium">Locale selezionato: <span id="clear-history-modal-venue-name" class="text-rose-300 font-bold">Krügel – Lavis</span></p>
+          </div>
+        </div>
+        <button type="button" onclick="closeModal('modal-admin-clear-history')" class="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-white/10 transition-colors cursor-pointer">
+          <i data-lucide="x" class="w-5 h-5"></i>
         </button>
-        <button id="btn-modal-confirm-reset-action" onclick="executeAdminResetHaccp()" class="flex items-center space-x-1.5 px-4 py-2 text-xs font-bold bg-amber-500 hover:bg-amber-400 active:bg-amber-600 text-slate-950 rounded-xl transition-all shadow-sm active:scale-95 cursor-pointer">
-          <i data-lucide="check-check" class="w-4 h-4"></i>
-          <span>Sì, Registra Tutto Conforme</span>
-        </button>
+      </div>
+
+      <div class="p-5 space-y-4 max-h-[72vh] overflow-y-auto">
+        <div class="p-3 bg-rose-50 border border-rose-200 rounded-xl text-xs text-rose-900 leading-relaxed flex items-start space-x-2.5">
+          <i data-lucide="alert-triangle" class="w-4 h-4 text-rose-600 flex-shrink-0 mt-0.5"></i>
+          <div>
+            <strong>Attenzione:</strong> verranno eliminate definitivamente <strong>tutte le registrazioni storiche</strong> delle sezioni selezionate per il locale indicato. Le anagrafiche configurate (frigoriferi, friggitrici, mobili, sottosezioni pulizie Bar e prodotti) <strong>restano invariate</strong>.
+          </div>
+        </div>
+
+        <!-- Pulsanti selezione rapida -->
+        <div class="flex flex-wrap items-center gap-1.5">
+          <button type="button" onclick="selectAdminClearPreset('all')" class="px-2.5 py-1.5 rounded-lg text-[11px] font-bold bg-rose-100 hover:bg-rose-200 text-rose-900 border border-rose-300 cursor-pointer">Seleziona Tutto</button>
+          <button type="button" onclick="selectAdminClearPreset('cucina')" class="px-2.5 py-1.5 rounded-lg text-[11px] font-bold bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 cursor-pointer">🍳 Solo Cucina</button>
+          <button type="button" onclick="selectAdminClearPreset('bar')" class="px-2.5 py-1.5 rounded-lg text-[11px] font-bold bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 cursor-pointer">☕ Solo Bar</button>
+          <button type="button" id="btn-clear-preset-current" onclick="selectAdminClearPreset('current')" class="hidden px-2.5 py-1.5 rounded-lg text-[11px] font-bold bg-slate-900 hover:bg-slate-800 text-rose-300 border border-slate-700 cursor-pointer">Solo sezione aperta</button>
+          <button type="button" onclick="selectAdminClearPreset('none')" class="px-2.5 py-1.5 rounded-lg text-[11px] font-semibold bg-slate-100 hover:bg-slate-200 text-slate-600 border border-slate-200 cursor-pointer">Deseleziona</button>
+        </div>
+
+        <!-- Sezioni Cucina -->
+        <div class="space-y-2">
+          <div class="text-[11px] font-black uppercase tracking-wider text-emerald-700 flex items-center space-x-1.5">
+            <span>🍳</span>
+            <span>Area HACCP Cucina</span>
+          </div>
+          <div id="admin-clear-sections-cucina" class="grid grid-cols-1 sm:grid-cols-2 gap-2"></div>
+        </div>
+
+        <!-- Sezioni Bar -->
+        <div class="space-y-2 pt-1">
+          <div class="text-[11px] font-black uppercase tracking-wider text-amber-700 flex items-center space-x-1.5">
+            <span>☕</span>
+            <span>Area HACCP Bar</span>
+          </div>
+          <div id="admin-clear-sections-bar" class="grid grid-cols-1 sm:grid-cols-2 gap-2"></div>
+        </div>
+
+        <div class="flex items-center space-x-2 pt-2 border-t border-slate-100">
+          <input type="checkbox" id="chk-clear-both-venues" class="w-4 h-4 rounded text-rose-600 border-slate-300 focus:ring-rose-500 cursor-pointer">
+          <label for="chk-clear-both-venues" class="text-xs font-semibold text-slate-700 cursor-pointer">
+            Cancella lo storico contemporaneamente su <strong class="text-rose-700">entrambi i locali</strong> (Lavis &amp; Pergine)
+          </label>
+        </div>
+      </div>
+
+      <div class="p-3.5 bg-slate-50 border-t border-slate-200 flex flex-wrap items-center justify-between gap-2">
+        <span id="clear-selected-count-label" class="text-xs font-semibold text-slate-500">Selezionate: 0</span>
+        <div class="flex items-center space-x-2">
+          <button type="button" onclick="closeModal('modal-admin-clear-history')" class="px-3.5 py-2 text-xs font-semibold text-slate-600 hover:text-slate-900 bg-white hover:bg-slate-100 border border-slate-200 rounded-xl transition-all cursor-pointer">
+            Annulla
+          </button>
+          <button type="button" id="btn-modal-confirm-clear-action" onclick="executeAdminClearHistory()" class="flex items-center space-x-1.5 px-4 py-2 text-xs font-bold bg-rose-600 hover:bg-rose-700 active:bg-rose-800 text-white rounded-xl transition-all shadow-sm active:scale-95 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed">
+            <i data-lucide="trash-2" class="w-4 h-4"></i>
+            <span id="btn-modal-confirm-clear-label">Elimina Storico Selezionato</span>
+          </button>
+        </div>
       </div>
     </div>
   </div>
@@ -3665,6 +3766,6 @@
   </div>
 
   <!-- Scripts (con parametro versione per forzare il refresh della cache browser) -->
-  <script src="/static/js/app.js?v=20261202_session_timeout_v23"></script>
+  <script src="/static/js/app.js?v=20261202_admin_section_reset_clear_v24"></script>
 </body>
 </html>

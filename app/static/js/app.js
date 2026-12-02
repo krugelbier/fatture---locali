@@ -3503,12 +3503,103 @@ function renderTabSpecificAlerts() {
 }
 
 /**
- * Reset rapido di tutti i controlli HACCP scaduti (Riservato Admin)
- * Inserisce registrazioni conformi per cappa, frighi, friggitrici, pulizie e infestanti,
- * azzerando all'istante tutti gli avvisi di scadenza e portando tutte le sezioni su 'IN REGOLA'.
+ * Configurazione completa sezioni HACCP per Reset Scadenze selettivo & Cancellazione Storici (Solo Admin)
  */
+const ADMIN_HACCP_SECTIONS = [
+  // Area Cucina
+  { key: 'temp',               area: 'cucina', icon: '❄️', label: 'Temperature Frigoriferi (Cucina)' },
+  { key: 'oil',                area: 'cucina', icon: '🍟', label: 'Cambio Olio Friggitrici' },
+  { key: 'hood',               area: 'cucina', icon: '💨', label: 'Pulizia Cappa' },
+  { key: 'cleaning_walls',     area: 'cucina', icon: '🧱', label: 'Pulizia Muri' },
+  { key: 'cleaning_windows',   area: 'cucina', icon: '🪟', label: 'Pulizia Vetri' },
+  { key: 'cleaning_warehouse', area: 'cucina', icon: '📦', label: 'Pulizia Magazzino' },
+  { key: 'cleaning_pantry',    area: 'cucina', icon: '🥫', label: 'Pulizia Dispensa' },
+  { key: 'pests',              area: 'cucina', icon: '🐜', label: 'Monitoraggio Infestanti' },
+  { key: 'furniture',          area: 'cucina', icon: '🗄️', label: 'Pulizia Mobili (Cucina)' },
+  { key: 'labels',             area: 'cucina', icon: '🏷️', label: 'Etichette Alimenti / Lotti' },
+  // Area Bar
+  { key: 'bar_temp',           area: 'bar',    icon: '❄️', label: 'Temperature Frigoriferi (Bar)' },
+  { key: 'bar_cleaning',       area: 'bar',    icon: '🧽', label: 'Pulizie del Bar' },
+  { key: 'bar_furniture',      area: 'bar',    icon: '🗄️', label: 'Pulizia Mobili (Bar)' },
+];
+
+function _getCurrentlyVisibleHaccpSubview() {
+  for (const sec of ADMIN_HACCP_SECTIONS) {
+    const el = document.getElementById(`haccp-subview-${sec.key}`);
+    if (el && !el.classList.contains('hidden')) {
+      return sec.key;
+    }
+  }
+  return null;
+}
+
+function _renderAdminSectionCheckboxes(mode, checkedKeysSet) {
+  const isClear = mode === 'clear';
+  const cucinaBox = document.getElementById(isClear ? 'admin-clear-sections-cucina' : 'admin-reset-sections-cucina');
+  const barBox = document.getElementById(isClear ? 'admin-clear-sections-bar' : 'admin-reset-sections-bar');
+  const clsName = isClear ? 'chk-admin-clear-sec' : 'chk-admin-reset-sec';
+  const accentRing = isClear ? 'text-rose-600 focus:ring-rose-500' : 'text-amber-600 focus:ring-amber-500';
+  const hoverBorder = isClear ? 'hover:border-rose-300 hover:bg-rose-50/40' : 'hover:border-amber-300 hover:bg-amber-50/40';
+  const onChangeFn = isClear ? 'updateAdminClearSelectionUI()' : 'updateAdminResetSelectionUI()';
+
+  const buildItem = (sec) => {
+    const isChecked = checkedKeysSet.has(sec.key) ? 'checked' : '';
+    return `
+      <label class="flex items-center space-x-2.5 p-2.5 rounded-xl border border-slate-200 bg-white ${hoverBorder} transition-colors cursor-pointer select-none">
+        <input type="checkbox" class="${clsName} w-4 h-4 rounded border-slate-300 ${accentRing} cursor-pointer flex-shrink-0" value="${sec.key}" data-area="${sec.area}" ${isChecked} onchange="${onChangeFn}">
+        <span class="text-base leading-none flex-shrink-0">${sec.icon}</span>
+        <span class="text-xs font-bold text-slate-800 leading-tight">${escapeHtml(sec.label)}</span>
+      </label>
+    `;
+  };
+
+  if (cucinaBox) {
+    cucinaBox.innerHTML = ADMIN_HACCP_SECTIONS.filter(s => s.area === 'cucina').map(buildItem).join('');
+  }
+  if (barBox) {
+    barBox.innerHTML = ADMIN_HACCP_SECTIONS.filter(s => s.area === 'bar').map(buildItem).join('');
+  }
+}
+
+async function _reloadActiveHaccpSubviewAfterAdminAction() {
+  await loadHaccpAlerts();
+
+  const openKey = _getCurrentlyVisibleHaccpSubview() || currentHaccpTab;
+  if (openKey === 'labels' && typeof loadHaccpLabels === 'function') {
+    await loadHaccpLabels();
+  } else if (openKey === 'temp' && typeof loadHaccpTemperature === 'function') {
+    await loadHaccpTemperature('cucina');
+  } else if (openKey === 'bar_temp' && typeof loadHaccpTemperature === 'function') {
+    await loadHaccpTemperature('bar');
+  } else if (openKey === 'oil' && typeof loadHaccpOil === 'function') {
+    await loadHaccpOil();
+  } else if (openKey === 'hood' && typeof loadHaccpHood === 'function') {
+    await loadHaccpHood();
+  } else if (openKey === 'cleaning_walls' && typeof loadHaccpCleaning === 'function') {
+    await loadHaccpCleaning('muri');
+  } else if (openKey === 'cleaning_windows' && typeof loadHaccpCleaning === 'function') {
+    await loadHaccpCleaning('vetri');
+  } else if (openKey === 'cleaning_warehouse' && typeof loadHaccpCleaning === 'function') {
+    await loadHaccpCleaning('magazzino');
+  } else if (openKey === 'cleaning_pantry' && typeof loadHaccpCleaning === 'function') {
+    await loadHaccpCleaning('dispensa');
+  } else if (openKey === 'pests' && typeof loadHaccpPests === 'function') {
+    await loadHaccpPests();
+  } else if (openKey === 'furniture' && typeof loadHaccpFurniture === 'function') {
+    await loadHaccpFurniture('cucina');
+  } else if (openKey === 'bar_furniture' && typeof loadHaccpFurniture === 'function') {
+    await loadHaccpFurniture('bar');
+  } else if (openKey === 'bar_cleaning' && typeof loadHaccpBarCleaning === 'function') {
+    await loadHaccpBarCleaning();
+  }
+
+  if (typeof lucide !== 'undefined' && lucide.createIcons) {
+    lucide.createIcons();
+  }
+}
+
 /**
- * Apre la modale di conferma Reset Rapido HACCP (Riservato Admin)
+ * Apre la modale di Reset Selettivo Scadenze HACCP per sezione (Riservato Admin)
  */
 function handleAdminResetHaccp() {
   if (!currentUser || !currentUser.is_admin) {
@@ -3525,15 +3616,74 @@ function handleAdminResetHaccp() {
   const chkBoth = document.getElementById('chk-reset-both-venues');
   if (chkBoth) chkBoth.checked = false;
 
+  const openSec = _getCurrentlyVisibleHaccpSubview();
+  const btnCurrent = document.getElementById('btn-reset-preset-current');
+  if (btnCurrent) {
+    if (openSec) {
+      const cfg = ADMIN_HACCP_SECTIONS.find(s => s.key === openSec);
+      btnCurrent.textContent = `Solo sezione aperta (${cfg ? cfg.label : openSec})`;
+      btnCurrent.classList.remove('hidden');
+    } else {
+      btnCurrent.classList.add('hidden');
+    }
+  }
+
+  // Di default: se aperta una singola sezione preseleziona quella, altrimenti tutte le sezioni
+  const defaultChecked = openSec ? new Set([openSec]) : new Set(ADMIN_HACCP_SECTIONS.map(s => s.key));
+  _renderAdminSectionCheckboxes('reset', defaultChecked);
+  updateAdminResetSelectionUI();
+
   openModal('modal-confirm-admin-reset');
 }
 
+function selectAdminResetPreset(preset) {
+  const openSec = _getCurrentlyVisibleHaccpSubview();
+  document.querySelectorAll('.chk-admin-reset-sec').forEach(chk => {
+    if (preset === 'all') chk.checked = true;
+    else if (preset === 'none') chk.checked = false;
+    else if (preset === 'cucina') chk.checked = chk.dataset.area === 'cucina';
+    else if (preset === 'bar') chk.checked = chk.dataset.area === 'bar';
+    else if (preset === 'current') chk.checked = (openSec && chk.value === openSec);
+  });
+  updateAdminResetSelectionUI();
+}
+
+function updateAdminResetSelectionUI() {
+  const allChks = Array.from(document.querySelectorAll('.chk-admin-reset-sec'));
+  const selected = allChks.filter(c => c.checked);
+  const countEl = document.getElementById('reset-selected-count-label');
+  const btn = document.getElementById('btn-modal-confirm-reset-action');
+  const btnLabel = document.getElementById('btn-modal-confirm-reset-label');
+
+  if (countEl) {
+    countEl.textContent = `Selezionate: ${selected.length} di ${allChks.length}`;
+  }
+  if (btn) {
+    btn.disabled = selected.length === 0;
+  }
+  if (btnLabel) {
+    if (selected.length === allChks.length && allChks.length > 0) {
+      btnLabel.textContent = `Resetta Tutto (${selected.length})`;
+    } else if (selected.length > 0) {
+      btnLabel.textContent = `Resetta Selezionate (${selected.length})`;
+    } else {
+      btnLabel.textContent = 'Seleziona almeno una sezione';
+    }
+  }
+}
+
 /**
- * Esegue il reset effettivo inviando la richiesta all'API
+ * Esegue il reset effettivo delle sole sezioni selezionate inviando la richiesta all'API
  */
 async function executeAdminResetHaccp() {
   if (!currentUser || !currentUser.is_admin) {
     showToast("Azione riservata all'amministratore.", "error");
+    return;
+  }
+
+  const selectedSections = Array.from(document.querySelectorAll('.chk-admin-reset-sec:checked')).map(c => c.value);
+  if (selectedSections.length === 0) {
+    showToast("Seleziona almeno una sezione da resettare.", "error");
     return;
   }
 
@@ -3552,10 +3702,10 @@ async function executeAdminResetHaccp() {
     const res = await authFetch('/api/haccp/admin-reset-alerts', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ sede_id: vId, both_sedi: resetBoth })
+      body: JSON.stringify({ sede_id: vId, both_sedi: resetBoth, sections: selectedSections })
     });
     if (!res.ok) {
-      const err = await res.json();
+      const err = await res.json().catch(() => ({}));
       let errMsg = 'Errore durante il reset dei controlli.';
       if (err.detail) {
         if (typeof err.detail === 'string') errMsg = err.detail;
@@ -3565,49 +3715,153 @@ async function executeAdminResetHaccp() {
     }
     const data = await res.json();
     closeModal('modal-confirm-admin-reset');
-    showToast(data.message || 'Tutti i controlli sono stati registrati come eseguiti e conformi!', 'success');
+    showToast(data.message || 'Reset scadenze completato con successo!', 'success');
 
-    // Ricarica subito gli avvisi (che diventeranno 0, nascondendo i banner rossi)
-    await loadHaccpAlerts();
-
-    // Ricarica i dati della scheda HACCP attualmente aperta
-    if (currentHaccpTab === 'temp' && typeof loadHaccpTemperature === 'function') {
-      await loadHaccpTemperature('cucina');
-    } else if (currentHaccpTab === 'bar_temp' && typeof loadHaccpTemperature === 'function') {
-      await loadHaccpTemperature('bar');
-    } else if (currentHaccpTab === 'oil' && typeof loadHaccpOil === 'function') {
-      await loadHaccpOil();
-    } else if (currentHaccpTab === 'hood' && typeof loadHaccpHood === 'function') {
-      await loadHaccpHood();
-    } else if (currentHaccpTab === 'cleaning_walls' && typeof loadHaccpCleaning === 'function') {
-      await loadHaccpCleaning('muri');
-    } else if (currentHaccpTab === 'cleaning_windows' && typeof loadHaccpCleaning === 'function') {
-      await loadHaccpCleaning('vetri');
-    } else if (currentHaccpTab === 'cleaning_warehouse' && typeof loadHaccpCleaning === 'function') {
-      await loadHaccpCleaning('magazzino');
-    } else if (currentHaccpTab === 'cleaning_pantry' && typeof loadHaccpCleaning === 'function') {
-      await loadHaccpCleaning('dispensa');
-    } else if (currentHaccpTab === 'pests' && typeof loadHaccpPests === 'function') {
-      await loadHaccpPests();
-    } else if (currentHaccpTab === 'furniture' && typeof loadHaccpFurniture === 'function') {
-      await loadHaccpFurniture('cucina');
-    } else if (currentHaccpTab === 'bar_furniture' && typeof loadHaccpFurniture === 'function') {
-      await loadHaccpFurniture('bar');
-    } else if (currentHaccpTab === 'bar_cleaning' && typeof loadHaccpBarCleaning === 'function') {
-      await loadHaccpBarCleaning();
-    }
-
-    if (typeof lucide !== 'undefined' && lucide.createIcons) {
-      lucide.createIcons();
-    }
+    await _reloadActiveHaccpSubviewAfterAdminAction();
   } catch (err) {
     console.error('Errore reset admin HACCP:', err);
     showToast(err.message, 'error');
   } finally {
     if (btn) {
       btn.disabled = false;
-      btn.innerHTML = `<i data-lucide="check-check" class="w-4 h-4"></i><span>Sì, Registra Tutto Conforme</span>`;
+      btn.innerHTML = `<i data-lucide="check-check" class="w-4 h-4"></i><span id="btn-modal-confirm-reset-label">Resetta Sezioni Selezionate</span>`;
       if (typeof lucide !== 'undefined' && lucide.createIcons) lucide.createIcons();
+      updateAdminResetSelectionUI();
+    }
+  }
+}
+
+/**
+ * Apre la modale di Cancellazione Storico per Sezione (Riservato Admin)
+ */
+function openAdminClearHistoryModal(preselectSection = null) {
+  if (!currentUser || !currentUser.is_admin) {
+    showToast("Azione riservata all'amministratore.", "error");
+    return;
+  }
+
+  const vId = activeVenueId || 1;
+  const venueName = vId === 1 ? 'Krügel – Lavis' : 'Cafè L’Incontro – Pergine';
+
+  const titleEl = document.getElementById('clear-history-modal-venue-name');
+  if (titleEl) titleEl.textContent = venueName;
+
+  const chkBoth = document.getElementById('chk-clear-both-venues');
+  if (chkBoth) chkBoth.checked = false;
+
+  const openSec = preselectSection || _getCurrentlyVisibleHaccpSubview();
+  const btnCurrent = document.getElementById('btn-clear-preset-current');
+  if (btnCurrent) {
+    if (openSec) {
+      const cfg = ADMIN_HACCP_SECTIONS.find(s => s.key === openSec);
+      btnCurrent.textContent = `Solo sezione aperta (${cfg ? cfg.label : openSec})`;
+      btnCurrent.classList.remove('hidden');
+    } else {
+      btnCurrent.classList.add('hidden');
+    }
+  }
+
+  // Per sicurezza: se siamo dentro una singola sezione preseleziona solo quella, altrimenti 0 selezionate
+  const defaultChecked = openSec ? new Set([openSec]) : new Set();
+  _renderAdminSectionCheckboxes('clear', defaultChecked);
+  updateAdminClearSelectionUI();
+
+  openModal('modal-admin-clear-history');
+}
+
+function selectAdminClearPreset(preset) {
+  const openSec = _getCurrentlyVisibleHaccpSubview();
+  document.querySelectorAll('.chk-admin-clear-sec').forEach(chk => {
+    if (preset === 'all') chk.checked = true;
+    else if (preset === 'none') chk.checked = false;
+    else if (preset === 'cucina') chk.checked = chk.dataset.area === 'cucina';
+    else if (preset === 'bar') chk.checked = chk.dataset.area === 'bar';
+    else if (preset === 'current') chk.checked = (openSec && chk.value === openSec);
+  });
+  updateAdminClearSelectionUI();
+}
+
+function updateAdminClearSelectionUI() {
+  const allChks = Array.from(document.querySelectorAll('.chk-admin-clear-sec'));
+  const selected = allChks.filter(c => c.checked);
+  const countEl = document.getElementById('clear-selected-count-label');
+  const btn = document.getElementById('btn-modal-confirm-clear-action');
+  const btnLabel = document.getElementById('btn-modal-confirm-clear-label');
+
+  if (countEl) {
+    countEl.textContent = `Selezionate: ${selected.length} di ${allChks.length}`;
+  }
+  if (btn) {
+    btn.disabled = selected.length === 0;
+  }
+  if (btnLabel) {
+    if (selected.length > 0) {
+      btnLabel.textContent = `Elimina Storico (${selected.length})`;
+    } else {
+      btnLabel.textContent = 'Seleziona almeno una sezione';
+    }
+  }
+}
+
+async function executeAdminClearHistory() {
+  if (!currentUser || !currentUser.is_admin) {
+    showToast("Azione riservata all'amministratore.", "error");
+    return;
+  }
+
+  const selectedSections = Array.from(document.querySelectorAll('.chk-admin-clear-sec:checked')).map(c => c.value);
+  if (selectedSections.length === 0) {
+    showToast("Seleziona almeno una sezione di cui cancellare lo storico.", "error");
+    return;
+  }
+
+  const vId = activeVenueId || 1;
+  const chkBoth = document.getElementById('chk-clear-both-venues');
+  const clearBoth = chkBoth ? chkBoth.checked : false;
+  const venueLabel = clearBoth
+    ? 'ENTRAMBI I LOCALI (Krügel – Lavis e Cafè L’Incontro – Pergine)'
+    : (vId === 1 ? 'Krügel – Lavis' : 'Cafè L’Incontro – Pergine');
+
+  const namesList = selectedSections
+    .map(k => (ADMIN_HACCP_SECTIONS.find(s => s.key === k)?.label || k))
+    .join('\n- ');
+
+  const confirmed = confirm(
+    `ATTENZIONE: stai per eliminare DEFINITIVAMENTE lo storico delle seguenti sezioni per ${venueLabel}:\n\n- ${namesList}\n\nQuesta operazione non può essere annullata (le anagrafiche di frigo, mobili e attrezzature resteranno invariate).\n\nVuoi procedere?`
+  );
+  if (!confirmed) return;
+
+  const btn = document.getElementById('btn-modal-confirm-clear-action');
+  if (btn) {
+    btn.disabled = true;
+    btn.innerHTML = `<i data-lucide="loader-2" class="w-4 h-4 animate-spin"></i><span>Eliminazione in corso...</span>`;
+    if (typeof lucide !== 'undefined' && lucide.createIcons) lucide.createIcons();
+  }
+
+  try {
+    const res = await authFetch('/api/haccp/admin-clear-history', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ sede_id: vId, both_sedi: clearBoth, sections: selectedSections })
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      throw new Error(err.detail || 'Errore durante la cancellazione dello storico.');
+    }
+    const data = await res.json();
+    closeModal('modal-admin-clear-history');
+    showToast(data.message || 'Storico eliminato con successo.', 'success');
+
+    await _reloadActiveHaccpSubviewAfterAdminAction();
+  } catch (err) {
+    console.error('Errore cancellazione storico admin HACCP:', err);
+    showToast(err.message || 'Errore eliminazione storico.', 'error');
+  } finally {
+    if (btn) {
+      btn.disabled = false;
+      btn.innerHTML = `<i data-lucide="trash-2" class="w-4 h-4"></i><span id="btn-modal-confirm-clear-label">Elimina Storico Selezionato</span>`;
+      if (typeof lucide !== 'undefined' && lucide.createIcons) lucide.createIcons();
+      updateAdminClearSelectionUI();
     }
   }
 }
