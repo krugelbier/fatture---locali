@@ -165,8 +165,14 @@ async function authFetch(url, options = {}) {
 
     if (res.status === 401) {
       // Sessione non valida o scaduta
+      stopSessionTimeoutMonitor();
+      if (alertsPollingTimer) {
+        clearInterval(alertsPollingTimer);
+        alertsPollingTimer = null;
+      }
       authToken = null;
       localStorage.removeItem('fl_auth_token');
+      localStorage.removeItem('fl_session_prompt_at');
       currentUser = null;
       showLoginScreen();
       showToast('Sessione scaduta o non valida. Effettua nuovamente l\'accesso.', 'error');
@@ -214,6 +220,136 @@ function userHasAnyPermission(permCodes, venueId = null) {
 }
 
 // ==========================================
+// 4.0 TIMER AUTO-LOGOUT SESSIONE (10 MINUTI + 10 SECONDI CONFERMA, ESCLUSO ADMIN)
+// ==========================================
+const SESSION_TIMEOUT_DURATION_MS = 10 * 60 * 1000; // 10 minuti
+const SESSION_WARNING_COUNTDOWN_MS = 10 * 1000;     // 10 secondi di risposta
+
+let sessionMonitorInterval = null;
+let sessionPromptAt = null;
+let sessionLogoutAt = null;
+let isSessionWarningOpen = false;
+let sessionAutoLogoutInProgress = false;
+
+function stopSessionTimeoutMonitor() {
+  if (sessionMonitorInterval) {
+    clearInterval(sessionMonitorInterval);
+    sessionMonitorInterval = null;
+  }
+  sessionPromptAt = null;
+  sessionLogoutAt = null;
+  isSessionWarningOpen = false;
+  closeModal('modal-session-timeout');
+}
+
+function updateSessionWarningUI(remainingMs) {
+  const secs = Math.max(0, Math.ceil(remainingMs / 1000));
+  const pct = Math.max(0, Math.min(100, (remainingMs / SESSION_WARNING_COUNTDOWN_MS) * 100));
+  const secBadge = document.getElementById('session-timeout-seconds');
+  const secInline = document.getElementById('session-timeout-seconds-inline');
+  const bar = document.getElementById('session-timeout-progress');
+  if (secBadge) secBadge.textContent = String(secs);
+  if (secInline) secInline.textContent = String(secs);
+  if (bar) bar.style.width = `${pct}%`;
+}
+
+function openSessionTimeoutWarning() {
+  if (isSessionWarningOpen || !currentUser || currentUser.is_admin) return;
+  isSessionWarningOpen = true;
+  sessionLogoutAt = Date.now() + SESSION_WARNING_COUNTDOWN_MS;
+  updateSessionWarningUI(SESSION_WARNING_COUNTDOWN_MS);
+  openModal('modal-session-timeout');
+}
+
+function checkSessionTimeoutTick() {
+  if (!currentUser || !authToken || currentUser.is_admin) {
+    stopSessionTimeoutMonitor();
+    return;
+  }
+  if (!sessionPromptAt || sessionAutoLogoutInProgress) return;
+
+  const now = Date.now();
+  if (!isSessionWarningOpen) {
+    // Se il dispositivo è stato in standby ben oltre i 10 minuti + 10 secondi, disconnette subito
+    if (now >= sessionPromptAt + SESSION_WARNING_COUNTDOWN_MS) {
+      sessionAutoLogoutInProgress = true;
+      handleLogout(true);
+      return;
+    }
+    if (now >= sessionPromptAt) {
+      openSessionTimeoutWarning();
+    }
+  } else {
+    const remaining = (sessionLogoutAt || now) - now;
+    updateSessionWarningUI(remaining);
+    if (remaining <= 0) {
+      sessionAutoLogoutInProgress = true;
+      handleLogout(true);
+    }
+  }
+}
+
+function startSessionTimeoutMonitor(resetDeadline = true) {
+  stopSessionTimeoutMonitor();
+  sessionAutoLogoutInProgress = false;
+
+  // L'account amministratore resta sempre connesso (nessun timer di logout)
+  if (!currentUser || currentUser.is_admin) {
+    localStorage.removeItem('fl_session_prompt_at');
+    return;
+  }
+
+  const now = Date.now();
+  if (resetDeadline) {
+    sessionPromptAt = now + SESSION_TIMEOUT_DURATION_MS;
+    localStorage.setItem('fl_session_prompt_at', String(sessionPromptAt));
+  } else {
+    const saved = parseInt(localStorage.getItem('fl_session_prompt_at') || '0', 10);
+    if (saved && saved > 0) {
+      sessionPromptAt = saved;
+    } else {
+      sessionPromptAt = now + SESSION_TIMEOUT_DURATION_MS;
+      localStorage.setItem('fl_session_prompt_at', String(sessionPromptAt));
+    }
+  }
+
+  // Controllo immediato (utile al risveglio o refresh pagina) e poi ogni 250ms per countdown fluido
+  checkSessionTimeoutTick();
+  if (currentUser && !currentUser.is_admin && !sessionAutoLogoutInProgress) {
+    sessionMonitorInterval = setInterval(checkSessionTimeoutTick, 250);
+  }
+}
+
+function confirmStayLoggedIn() {
+  if (!currentUser || currentUser.is_admin) {
+    closeModal('modal-session-timeout');
+    return;
+  }
+  isSessionWarningOpen = false;
+  sessionLogoutAt = null;
+  closeModal('modal-session-timeout');
+  startSessionTimeoutMonitor(true);
+  showToast('Sessione confermata e rinnovata per altri 10 minuti.', 'success');
+}
+
+function logoutFromTimeoutModal() {
+  closeModal('modal-session-timeout');
+  handleLogout(false);
+}
+
+// Verifica immediata quando il tablet/browser torna attivo dallo standby
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden && currentUser && !currentUser.is_admin) {
+    checkSessionTimeoutTick();
+  }
+});
+window.addEventListener('focus', () => {
+  if (currentUser && !currentUser.is_admin) {
+    checkSessionTimeoutTick();
+  }
+});
+
+// ==========================================
 // 4. AUTENTICAZIONE E GESTIONE SCHERMATE
 // ==========================================
 function hideAllScreens() {
@@ -224,6 +360,7 @@ function hideAllScreens() {
 }
 
 function showLoginScreen() {
+  stopSessionTimeoutMonitor();
   hideAllScreens();
   document.getElementById('screen-login').classList.remove('hidden');
   document.getElementById('login-username').value = '';
@@ -261,6 +398,7 @@ async function handleLoginSubmit(event) {
     localStorage.setItem('fl_auth_token', authToken);
     currentUser = data.user;
 
+    startSessionTimeoutMonitor(true);
     showToast(`Benvenuto, ${currentUser.full_name || currentUser.username}!`);
     navigateToChooseVenue();
   } catch (err) {
@@ -268,25 +406,50 @@ async function handleLoginSubmit(event) {
     errBox.classList.remove('hidden');
   } finally {
     btn.disabled = false;
-    btn.textContent = 'Accedi';
+    btn.innerHTML = '<span>Accedi alla Suite</span><i data-lucide="arrow-right" class="w-4 h-4"></i>';
+    if (typeof lucide !== 'undefined' && lucide.createIcons) lucide.createIcons();
   }
 }
 
-async function handleLogout() {
-  if (authToken) {
+async function handleLogout(isAutoTimeout = false) {
+  stopSessionTimeoutMonitor();
+  if (alertsPollingTimer) {
+    clearInterval(alertsPollingTimer);
+    alertsPollingTimer = null;
+  }
+
+  const tokenToRevoke = authToken;
+  authToken = null;
+  localStorage.removeItem('fl_auth_token');
+  localStorage.removeItem('fl_session_prompt_at');
+  currentUser = null;
+  activeVenueId = null;
+  activeSection = null;
+  sessionAutoLogoutInProgress = false;
+
+  if (tokenToRevoke) {
     try {
-      await authFetch('/api/auth/logout', { method: 'POST' });
+      await fetch('/api/auth/logout', {
+        method: 'POST',
+        headers: { 'Authorization': `Bearer ${tokenToRevoke}` }
+      });
     } catch (e) {
       // Ignora errori di rete su logout
     }
   }
-  authToken = null;
-  localStorage.removeItem('fl_auth_token');
-  currentUser = null;
-  activeVenueId = null;
-  activeSection = null;
+
+  // Chiude eventuali modali rimaste aperte
+  document.querySelectorAll('[id^="modal-"]').forEach(m => {
+    m.classList.add('hidden');
+    m.style.display = 'none';
+  });
+
   showLoginScreen();
-  showToast('Disconnessione effettuata con successo.');
+  if (isAutoTimeout === true) {
+    showToast('Logout automatico effettuato dopo 10 minuti senza conferma.', 'info');
+  } else {
+    showToast('Disconnessione effettuata con successo.');
+  }
 }
 
 // 4.2 Schermata Scegli il Locale
@@ -5589,6 +5752,9 @@ document.addEventListener('DOMContentLoaded', async () => {
       if (res.ok) {
         const data = await res.json();
         currentUser = data.user;
+        startSessionTimeoutMonitor(false);
+        // Se la sessione non-admin era già scaduta durante la chiusura, handleLogout() ha già riportato al login
+        if (!currentUser) return;
         navigateToChooseVenue();
         return;
       } else {

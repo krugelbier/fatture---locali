@@ -58,7 +58,9 @@ def login(req: LoginRequest):
         conn.close()
         raise HTTPException(status_code=401, detail="Nome utente o password errati.")
 
-    token = create_session(conn, user["id"])
+    # L'amministratore resta sempre connesso (sessione estesa); ogni accesso crea un token indipendente per consentire accessi simultanei da più dispositivi/utenti
+    days_valid = 365 if user.get("is_admin") else 7
+    token = create_session(conn, user["id"], days_valid=days_valid)
     full_user = get_current_user_from_token(conn, token)
     conn.close()
 
