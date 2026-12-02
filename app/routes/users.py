@@ -1,10 +1,11 @@
 # Admin User Management API Routes
-from fastapi import APIRouter, HTTPException, Depends
+from datetime import datetime
+from fastapi import APIRouter, HTTPException, Depends, Query
 from pydantic import BaseModel
 from typing import List, Dict, Optional, Any, Union
 from app.database import get_db, ALL_PERMISSIONS
 from app.routes.auth import get_current_user
-from app.services.auth_service import hash_password, revoke_all_user_sessions
+from app.services.auth_service import hash_password, revoke_all_user_sessions, get_italy_now
 
 router = APIRouter(prefix="/api/users", tags=["Gestione Utenti"])
 
@@ -57,6 +58,195 @@ def get_permissions_catalog(_: dict = Depends(require_admin)):
         "catalog": catalog_list,
         "grouped": grouped,
         "all": [{"code": c, "codice": c, "section": s, "sezione": s, "label": d, "descrizione": d} for c, s, d in ALL_PERMISSIONS]
+    }
+
+
+def _parse_device_label(ua: Optional[str]) -> str:
+    if not ua:
+        return "Dispositivo sconosciuto"
+    u = ua.lower()
+    if "ipad" in u or "tablet" in u:
+        return "Tablet / iPad"
+    if "iphone" in u:
+        return "iPhone"
+    if "android" in u and "mobile" in u:
+        return "Smartphone Android"
+    if "android" in u:
+        return "Tablet Android"
+    if "windows" in u:
+        return "PC Windows"
+    if "macintosh" in u or "mac os" in u:
+        return "Mac"
+    if "linux" in u:
+        return "PC Linux"
+    return "Browser Web"
+
+
+def _format_duration_seconds(total_seconds: int) -> str:
+    secs = max(0, int(total_seconds))
+    if secs < 60:
+        return f"{secs}s"
+    mins, rem_s = divmod(secs, 60)
+    if mins < 60:
+        return f"{mins}m {rem_s:02d}s"
+    hours, rem_m = divmod(mins, 60)
+    if hours < 24:
+        return f"{hours}h {rem_m:02d}m"
+    days, rem_h = divmod(hours, 24)
+    return f"{days}g {rem_h}h"
+
+
+@router.get("/access-logs")
+def get_users_access_logs(
+    utente_id: Optional[int] = Query(None),
+    date_from: Optional[str] = Query(None),
+    date_to: Optional[str] = Query(None),
+    status: Optional[str] = Query(None),  # 'active' | 'closed' | ''
+    limit: int = Query(250, ge=1, le=1000),
+    _: dict = Depends(require_admin),
+):
+    """Restituisce i log di accesso e uscita degli utenti (riservato esclusivamente all'amministratore)."""
+    conn = get_db()
+    cursor = conn.cursor()
+
+    now_utc_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    now_it = get_italy_now()
+
+    where_clauses = []
+    params: List[Any] = []
+
+    if utente_id is not None:
+        where_clauses.append("l.utente_id = ?")
+        params.append(utente_id)
+    if date_from:
+        where_clauses.append("substr(l.login_at, 1, 10) >= ?")
+        params.append(date_from.strip()[:10])
+    if date_to:
+        where_clauses.append("substr(l.login_at, 1, 10) <= ?")
+        params.append(date_to.strip()[:10])
+
+    where_sql = ("WHERE " + " AND ".join(where_clauses)) if where_clauses else ""
+
+    cursor.execute(f"""
+        SELECT
+            l.id, l.utente_id, l.username, l.nome_completo, l.is_admin,
+            l.session_token, l.login_at, l.logout_at, l.logout_reason,
+            l.ip_address, l.user_agent,
+            CASE WHEN s.token IS NOT NULL AND s.expires_at > ? THEN 1 ELSE 0 END AS session_still_active
+        FROM log_accessi_utenti l
+        LEFT JOIN sessioni s ON l.session_token = s.token
+        {where_sql}
+        ORDER BY l.login_at DESC, l.id DESC
+        LIMIT ?
+    """, [now_utc_str] + params + [limit])
+
+    logs = []
+    attualmente_connessi = 0
+    logout_manuali = 0
+    logout_timeout = 0
+
+    for row in cursor.fetchall():
+        d = dict(row)
+        is_online = (d["logout_at"] is None) and bool(d["session_still_active"])
+        d["is_online"] = is_online
+        d["is_admin"] = bool(d.get("is_admin"))
+        d["dispositivo"] = _parse_device_label(d.get("user_agent"))
+
+        # Calcolo durata sessione
+        durata_label = "--"
+        try:
+            login_dt = datetime.strptime(str(d["login_at"])[:19], "%Y-%m-%d %H:%M:%S")
+            if d["logout_at"]:
+                logout_dt = datetime.strptime(str(d["logout_at"])[:19], "%Y-%m-%d %H:%M:%S")
+                durata_label = _format_duration_seconds(int((logout_dt - login_dt).total_seconds()))
+            elif is_online:
+                durata_label = f"In corso ({_format_duration_seconds(int((now_it - login_dt).total_seconds()))})"
+            else:
+                durata_label = "Scaduta"
+        except Exception:
+            durata_label = "--"
+
+        d["durata_label"] = durata_label
+
+        reason = (d.get("logout_reason") or "").upper()
+        if is_online:
+            d["stato_label"] = "Connesso ora"
+            d["stato_code"] = "ONLINE"
+        elif reason == "TIMEOUT_10MIN":
+            d["stato_label"] = "Logout auto (10 min)"
+            d["stato_code"] = "TIMEOUT_10MIN"
+        elif reason == "MANUALE":
+            d["stato_label"] = "Logout manuale"
+            d["stato_code"] = "MANUALE"
+        elif reason in ("DISATTIVATO", "SESSIONE_REVOCATA"):
+            d["stato_label"] = "Sessione revocata"
+            d["stato_code"] = "REVOCATA"
+        elif d["logout_at"] is None:
+            d["stato_label"] = "Sessione scaduta"
+            d["stato_code"] = "SCADUTA"
+        else:
+            d["stato_label"] = "Disconnesso"
+            d["stato_code"] = "CLOSED"
+
+        # Filtro stato opzionale
+        if status == "active" and not is_online:
+            continue
+        if status == "closed" and is_online:
+            continue
+
+        if is_online:
+            attualmente_connessi += 1
+        elif reason == "TIMEOUT_10MIN":
+            logout_timeout += 1
+        elif reason == "MANUALE":
+            logout_manuali += 1
+
+        # Non espone il token di sessione al client
+        d.pop("session_token", None)
+        d.pop("session_still_active", None)
+        logs.append(d)
+
+    # Elenco utenti per tendina filtro
+    cursor.execute("""
+        SELECT id, username, nome_completo, is_admin, is_active
+        FROM utenti
+        ORDER BY is_admin DESC, nome_completo ASC
+    """)
+    users_filter = [dict(r) for r in cursor.fetchall()]
+    conn.close()
+
+    return {
+        "logs": logs,
+        "count": len(logs),
+        "users": users_filter,
+        "summary": {
+            "totale_accessi": len(logs),
+            "attualmente_connessi": attualmente_connessi,
+            "logout_manuali": logout_manuali,
+            "logout_timeout": logout_timeout,
+        },
+    }
+
+
+@router.delete("/access-logs")
+def clear_users_access_logs(
+    utente_id: Optional[int] = Query(None),
+    _: dict = Depends(require_admin),
+):
+    """Elimina lo storico dei log accessi (tutti o di un singolo utente) - solo Admin."""
+    conn = get_db()
+    cursor = conn.cursor()
+    if utente_id is not None:
+        cursor.execute("DELETE FROM log_accessi_utenti WHERE utente_id = ?", (utente_id,))
+    else:
+        cursor.execute("DELETE FROM log_accessi_utenti")
+    deleted = max(0, cursor.rowcount)
+    conn.commit()
+    conn.close()
+    return {
+        "success": True,
+        "deleted": deleted,
+        "message": f"Eliminate {deleted} voci dal registro log accessi."
     }
 
 @router.get("")

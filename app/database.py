@@ -239,6 +239,25 @@ def init_db():
     """)
 
     cursor.execute("""
+    CREATE TABLE IF NOT EXISTS log_accessi_utenti (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        utente_id INTEGER,
+        username TEXT NOT NULL,
+        nome_completo TEXT NOT NULL,
+        is_admin INTEGER DEFAULT 0,
+        session_token TEXT,
+        login_at TEXT NOT NULL,
+        logout_at TEXT,
+        logout_reason TEXT,
+        ip_address TEXT,
+        user_agent TEXT,
+        FOREIGN KEY (utente_id) REFERENCES utenti (id) ON DELETE SET NULL
+    );
+    """)
+    cursor.execute("CREATE INDEX IF NOT EXISTS idx_log_accessi_login_at ON log_accessi_utenti (login_at DESC);")
+    cursor.execute("CREATE INDEX IF NOT EXISTS idx_log_accessi_token ON log_accessi_utenti (session_token);")
+
+    cursor.execute("""
     CREATE TABLE IF NOT EXISTS permessi_utente (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         utente_id INTEGER NOT NULL,

@@ -431,7 +431,11 @@ async function handleLogout(isAutoTimeout = false) {
     try {
       await fetch('/api/auth/logout', {
         method: 'POST',
-        headers: { 'Authorization': `Bearer ${tokenToRevoke}` }
+        headers: {
+          'Authorization': `Bearer ${tokenToRevoke}`,
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({ reason: isAutoTimeout === true ? 'TIMEOUT_10MIN' : 'MANUALE' })
       });
     } catch (e) {
       // Ignora errori di rete su logout
@@ -623,10 +627,17 @@ function enterSection(sectionName) {
   if (hasMultipleVenues) btnChangeVenue.classList.remove('hidden');
   else btnChangeVenue.classList.add('hidden');
 
-  // Pulsante Gestione Utenti riservato all'amministratore
+  // Pulsanti Gestione Utenti e Log Accessi riservati all'amministratore
   const btnManageUsers = document.getElementById('btn-manage-users-header');
-  if (currentUser.is_admin) btnManageUsers.classList.remove('hidden');
-  else btnManageUsers.classList.add('hidden');
+  if (btnManageUsers) {
+    if (currentUser.is_admin) btnManageUsers.classList.remove('hidden');
+    else btnManageUsers.classList.add('hidden');
+  }
+  const btnAccessLogs = document.getElementById('btn-access-logs-header');
+  if (btnAccessLogs) {
+    if (currentUser.is_admin) btnAccessLogs.classList.remove('hidden');
+    else btnAccessLogs.classList.add('hidden');
+  }
 
   // Nasconde i vecchi nav tabs a scorrimento
   const navInv = document.getElementById('nav-tabs-invoices');
@@ -6192,5 +6203,221 @@ async function executeHaccpPdfExport(openInline = false) {
   } finally {
     if (btnPrint) btnPrint.disabled = false;
     if (btnDown) btnDown.disabled = false;
+  }
+}
+
+// ==========================================
+// 13. LOG ACCESSI & USCITE UTENTI (SOLO AMMINISTRATORE)
+// ==========================================
+function _formatItalyTimestampFull(tsStr) {
+  if (!tsStr) return '--';
+  const s = String(tsStr).trim().replace('T', ' ');
+  const datePart = s.slice(0, 10).split('-');
+  const timePart = s.slice(11, 19);
+  if (datePart.length === 3) {
+    return `${datePart[2]}/${datePart[1]}/${datePart[0]}${timePart ? ' ' + timePart : ''}`;
+  }
+  return s;
+}
+
+function _formatLocalDateYmd(d) {
+  const pad = (n) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+}
+
+function openAccessLogsModal() {
+  if (!currentUser || !currentUser.is_admin) {
+    showToast("Sezione riservata esclusivamente all'amministratore.", "error");
+    return;
+  }
+
+  // Imposta di default gli ultimi 30 giorni se i filtri data sono vuoti
+  const fromEl = document.getElementById('logs-filter-from');
+  const toEl = document.getElementById('logs-filter-to');
+  if (fromEl && toEl && !fromEl.value && !toEl.value) {
+    const today = new Date();
+    const from30 = new Date(today.getTime() - 30 * 24 * 60 * 60 * 1000);
+    fromEl.value = _formatLocalDateYmd(from30);
+    toEl.value = _formatLocalDateYmd(today);
+  }
+
+  openModal('modal-access-logs');
+  loadAdminAccessLogs();
+}
+
+function setAccessLogsDatePreset(preset) {
+  const fromEl = document.getElementById('logs-filter-from');
+  const toEl = document.getElementById('logs-filter-to');
+  if (!fromEl || !toEl) return;
+
+  const today = new Date();
+  if (preset === 'today') {
+    const ymd = _formatLocalDateYmd(today);
+    fromEl.value = ymd;
+    toEl.value = ymd;
+  } else if (preset === '7d') {
+    const start = new Date(today.getTime() - 7 * 24 * 60 * 60 * 1000);
+    fromEl.value = _formatLocalDateYmd(start);
+    toEl.value = _formatLocalDateYmd(today);
+  } else if (preset === '30d') {
+    const start = new Date(today.getTime() - 30 * 24 * 60 * 60 * 1000);
+    fromEl.value = _formatLocalDateYmd(start);
+    toEl.value = _formatLocalDateYmd(today);
+  } else {
+    fromEl.value = '';
+    toEl.value = '';
+  }
+
+  loadAdminAccessLogs();
+}
+
+async function loadAdminAccessLogs() {
+  if (!currentUser || !currentUser.is_admin) return;
+
+  const userSel = document.getElementById('logs-filter-user');
+  const fromEl = document.getElementById('logs-filter-from');
+  const toEl = document.getElementById('logs-filter-to');
+  const statusEl = document.getElementById('logs-filter-status');
+  const tbody = document.getElementById('admin-access-logs-tbody');
+
+  const params = new URLSearchParams();
+  if (userSel && userSel.value) params.set('utente_id', userSel.value);
+  if (fromEl && fromEl.value) params.set('date_from', fromEl.value);
+  if (toEl && toEl.value) params.set('date_to', toEl.value);
+  if (statusEl && statusEl.value) params.set('status', statusEl.value);
+
+  if (tbody) {
+    tbody.innerHTML = `<tr><td colspan="6" class="py-8 text-center text-slate-400 italic">Caricamento log in corso...</td></tr>`;
+  }
+
+  try {
+    const res = await authFetch(`/api/users/access-logs?${params.toString()}`);
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      throw new Error(err.detail || 'Impossibile caricare i log accessi.');
+    }
+    const data = await res.json();
+    const logs = data.logs || [];
+    const summary = data.summary || {};
+
+    // Aggiorna KPI
+    const setTxt = (id, val) => {
+      const el = document.getElementById(id);
+      if (el) el.textContent = String(val ?? 0);
+    };
+    setTxt('logs-kpi-total', summary.totale_accessi || 0);
+    setTxt('logs-kpi-online', summary.attualmente_connessi || 0);
+    setTxt('logs-kpi-manual', summary.logout_manuali || 0);
+    setTxt('logs-kpi-timeout', summary.logout_timeout || 0);
+
+    // Popola tendina utenti mantenendo la selezione corrente
+    if (userSel && Array.isArray(data.users)) {
+      const prevUserVal = userSel.value;
+      userSel.innerHTML = `<option value="">Tutti gli utenti</option>` + data.users.map(u => `
+        <option value="${u.id}">${escapeHtml(u.nome_completo || u.username)} (@${escapeHtml(u.username)})${u.is_admin ? ' [Admin]' : ''}</option>
+      `).join('');
+      if (prevUserVal) userSel.value = prevUserVal;
+    }
+
+    if (!tbody) return;
+    if (logs.length === 0) {
+      tbody.innerHTML = `
+        <tr>
+          <td colspan="6" class="py-8 text-center text-slate-400 italic">
+            Nessun accesso registrato per i filtri selezionati.
+          </td>
+        </tr>
+      `;
+      return;
+    }
+
+    tbody.innerHTML = logs.map(log => {
+      const loginFmt = _formatItalyTimestampFull(log.login_at);
+      const logoutCell = log.is_online
+        ? `<span class="inline-flex items-center space-x-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-300">
+             <span class="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
+             <span>Connesso ora</span>
+           </span>`
+        : (log.logout_at
+            ? `<span class="font-mono text-slate-800 font-medium">${_formatItalyTimestampFull(log.logout_at)}</span>`
+            : `<span class="text-slate-400 italic">--</span>`);
+
+      let statusBadge = '';
+      if (log.stato_code === 'ONLINE') {
+        statusBadge = `<span class="px-2 py-0.5 rounded-md text-[10px] font-black uppercase bg-emerald-50 text-emerald-700 border border-emerald-200">Attivo</span>`;
+      } else if (log.stato_code === 'TIMEOUT_10MIN') {
+        statusBadge = `<span class="px-2 py-0.5 rounded-md text-[10px] font-bold bg-amber-50 text-amber-800 border border-amber-200">⏱️ Auto 10 min</span>`;
+      } else if (log.stato_code === 'MANUALE') {
+        statusBadge = `<span class="px-2 py-0.5 rounded-md text-[10px] font-bold bg-blue-50 text-blue-700 border border-blue-200">Logout manuale</span>`;
+      } else if (log.stato_code === 'REVOCATA') {
+        statusBadge = `<span class="px-2 py-0.5 rounded-md text-[10px] font-bold bg-rose-50 text-rose-700 border border-rose-200">Revocata</span>`;
+      } else {
+        statusBadge = `<span class="px-2 py-0.5 rounded-md text-[10px] font-semibold bg-slate-100 text-slate-600 border border-slate-200">${escapeHtml(log.stato_label || 'Chiusa')}</span>`;
+      }
+
+      const adminPill = log.is_admin
+        ? `<span class="ml-1 px-1.5 py-0.5 rounded text-[9px] font-black uppercase bg-[#0B0C10] text-[#F5C542]">Admin</span>`
+        : '';
+
+      return `
+        <tr class="hover:bg-slate-50/80 transition-colors">
+          <td class="py-3 px-3.5">
+            <div class="font-bold text-slate-900 flex items-center flex-wrap gap-1">
+              <span>${escapeHtml(log.nome_completo || log.username)}</span>
+              ${adminPill}
+            </div>
+            <div class="text-[11px] font-mono text-slate-400">@${escapeHtml(log.username)}</div>
+          </td>
+          <td class="py-3 px-3.5 font-mono text-slate-800 font-semibold whitespace-nowrap">${loginFmt}</td>
+          <td class="py-3 px-3.5 whitespace-nowrap">${logoutCell}</td>
+          <td class="py-3 px-3.5 font-mono text-slate-700 whitespace-nowrap">${escapeHtml(log.durata_label || '--')}</td>
+          <td class="py-3 px-3.5 whitespace-nowrap">${statusBadge}</td>
+          <td class="py-3 px-3.5">
+            <div class="text-slate-700 font-medium">${escapeHtml(log.dispositivo || 'Web')}</div>
+            <div class="text-[10px] font-mono text-slate-400">${escapeHtml(log.ip_address || '--')}</div>
+          </td>
+        </tr>
+      `;
+    }).join('');
+
+    if (typeof lucide !== 'undefined' && lucide.createIcons) {
+      lucide.createIcons();
+    }
+  } catch (err) {
+    console.error('Errore caricamento log accessi:', err);
+    showToast(err.message || 'Errore nel caricamento dei log accessi.', 'error');
+    if (tbody) {
+      tbody.innerHTML = `<tr><td colspan="6" class="py-6 text-center text-rose-600 font-semibold">Errore caricamento log accessi.</td></tr>`;
+    }
+  }
+}
+
+async function handleClearAdminAccessLogs() {
+  if (!currentUser || !currentUser.is_admin) return;
+  const userSel = document.getElementById('logs-filter-user');
+  const selectedUserId = userSel ? userSel.value : '';
+  const selectedUserLabel = (userSel && selectedUserId)
+    ? userSel.options[userSel.selectedIndex]?.text
+    : 'TUTTI gli utenti';
+
+  if (!confirm(`Vuoi eliminare lo storico dei log accessi per ${selectedUserLabel}?\n\nQuesta azione non disconnette gli utenti attualmente collegati.`)) {
+    return;
+  }
+
+  try {
+    const url = selectedUserId
+      ? `/api/users/access-logs?utente_id=${encodeURIComponent(selectedUserId)}`
+      : '/api/users/access-logs';
+    const res = await authFetch(url, { method: 'DELETE' });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      throw new Error(err.detail || 'Errore nella cancellazione dei log.');
+    }
+    const data = await res.json();
+    showToast(data.message || 'Log accessi eliminati.', 'success');
+    await loadAdminAccessLogs();
+  } catch (err) {
+    console.error('Errore svuotamento log accessi:', err);
+    showToast(err.message || 'Errore eliminazione log.', 'error');
   }
 }

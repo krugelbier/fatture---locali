@@ -5,7 +5,8 @@ from typing import Optional
 from app.database import get_db
 from app.services.auth_service import (
     verify_password, hash_password, create_session,
-    revoke_session, get_current_user_from_token
+    revoke_session, get_current_user_from_token,
+    record_login_log, record_logout_log
 )
 
 router = APIRouter(prefix="/api/auth", tags=["Autenticazione"])
@@ -13,6 +14,9 @@ router = APIRouter(prefix="/api/auth", tags=["Autenticazione"])
 class LoginRequest(BaseModel):
     username: str
     password: str
+
+class LogoutRequest(BaseModel):
+    reason: Optional[str] = "MANUALE"
 
 class ChangePasswordRequest(BaseModel):
     current_password: str
@@ -35,7 +39,7 @@ def get_current_user(authorization: Optional[str] = Header(None)) -> dict:
     return user
 
 @router.post("/login")
-def login(req: LoginRequest):
+def login(req: LoginRequest, request: Request):
     conn = get_db()
     cursor = conn.cursor()
     cursor.execute("""
@@ -61,6 +65,28 @@ def login(req: LoginRequest):
     # L'amministratore resta sempre connesso (sessione estesa); ogni accesso crea un token indipendente per consentire accessi simultanei da più dispositivi/utenti
     days_valid = 365 if user.get("is_admin") else 7
     token = create_session(conn, user["id"], days_valid=days_valid)
+
+    # Estrae IP reale (anche dietro proxy Railway) e User-Agent per il registro accessi
+    forwarded_for = request.headers.get("x-forwarded-for") if request else None
+    if forwarded_for:
+        client_ip = forwarded_for.split(",")[0].strip()
+    elif request and request.client:
+        client_ip = request.client.host
+    else:
+        client_ip = None
+    user_agent = request.headers.get("user-agent") if request else None
+
+    record_login_log(
+        conn,
+        user_id=user["id"],
+        username=user["username"],
+        nome_completo=user.get("nome_completo") or user["username"],
+        is_admin=bool(user.get("is_admin")),
+        token=token,
+        ip_address=client_ip,
+        user_agent=user_agent,
+    )
+
     full_user = get_current_user_from_token(conn, token)
     conn.close()
 
@@ -76,10 +102,15 @@ def get_me(user: dict = Depends(get_current_user)):
     return {"user": user}
 
 @router.post("/logout")
-def logout(authorization: Optional[str] = Header(None)):
+def logout(
+    req: Optional[LogoutRequest] = None,
+    authorization: Optional[str] = Header(None)
+):
     if authorization and authorization.startswith("Bearer "):
         token = authorization[7:].strip()
+        reason = (req.reason if req and req.reason else "MANUALE")
         conn = get_db()
+        record_logout_log(conn, token, reason=reason)
         revoke_session(conn, token)
         conn.close()
     return {"success": True, "message": "Disconnesso con successo."}
