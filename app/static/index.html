@@ -1,12 +1,15 @@
 <!DOCTYPE html>
-<html lang="it" class="h-full bg-slate-50">
+<html lang="it" class="h-full bg-[#F7F6F2]">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
   <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
   <meta http-equiv="Pragma" content="no-cache">
   <meta http-equiv="Expires" content="0">
-  <title>Fatture Locali &amp; HACCP | Krügel – Lavis &amp; Cafè L’Incontro – Pergine</title>
+  <meta name="theme-color" content="#0B0C10">
+  <link rel="icon" type="image/png" href="/static/img/favicon-haccp-ok.png">
+  <link rel="apple-touch-icon" href="/static/img/favicon-haccp-ok.png">
+  <title>HACCP OK | Suite Gestione Locali &amp; Autocontrollo</title>
   <!-- Tailwind CSS CDN -->
   <script src="https://cdn.tailwindcss.com"></script>
   <!-- Lucide Icons CDN -->
@@ -16,6 +19,26 @@
       theme: {
         extend: {
           colors: {
+            obsidian: {
+              800: '#1A1D26',
+              900: '#12141B',
+              950: '#0B0C10'
+            },
+            brandgold: {
+              50: '#FFFBEB',
+              100: '#FEF3C7',
+              300: '#FCD34D',
+              400: '#F5C542',
+              500: '#E5A924',
+              600: '#C88A12',
+              700: '#9A6708'
+            },
+            brandgreen: {
+              400: '#22F05D',
+              500: '#00E043',
+              600: '#059669',
+              700: '#047857'
+            },
             krugel: {
               50: '#fffbeb',
               100: '#fef3c7',
@@ -37,11 +60,49 @@
   </script>
   <style>
     [x-cloak] { display: none !important; }
-    .badge-krugel { background-color: #fef3c7; color: #b45309; border: 1px solid #fde68a; }
-    .badge-incontro { background-color: #d1fae5; color: #047857; border: 1px solid #a7f3d0; }
+    .badge-krugel { background-color: #fef3c7; color: #92400e; border: 1px solid #f5c542; }
+    .badge-incontro { background-color: #d1fae5; color: #065f46; border: 1px solid #34d399; }
     .badge-unassigned { background-color: #fee2e2; color: #b91c1c; border: 1px solid #fecaca; }
     .badge-mixed { background-color: #e0e7ff; color: #4338ca; border: 1px solid #c7d2fe; }
     .badge-nc { background-color: #f3e8ff; color: #7e22ce; border: 1px solid #e9d5ff; }
+
+    /* Tema Suite HACCP OK (Obsidian #0B0C10 + Luxe Gold #F5C542 + Compliance Green #00E043) */
+    .bg-brand-canvas {
+      background-color: #F7F6F2;
+      background-image:
+        radial-gradient(circle at 0% 0%, rgba(245, 197, 66, 0.08), transparent 42%),
+        radial-gradient(circle at 100% 0%, rgba(16, 185, 129, 0.06), transparent 42%);
+    }
+    .bg-brand-obsidian {
+      background: linear-gradient(135deg, #0B0C10 0%, #13161F 60%, #1B1F2B 100%);
+    }
+    .bg-login-obsidian {
+      background-color: #0B0C10;
+      background-image:
+        radial-gradient(circle at 50% 18%, rgba(245, 197, 66, 0.18) 0%, transparent 50%),
+        radial-gradient(circle at 82% 85%, rgba(0, 224, 67, 0.10) 0%, transparent 45%),
+        linear-gradient(160deg, #0B0C10 0%, #13161E 55%, #0D1117 100%);
+    }
+    .brand-gold-bar {
+      border-bottom: 2px solid rgba(245, 197, 66, 0.45);
+    }
+    .brand-logo-glow {
+      filter: drop-shadow(0 12px 28px rgba(245, 197, 66, 0.28));
+    }
+    .btn-brand-gold {
+      background: linear-gradient(135deg, #F7CC4D 0%, #EAB32B 100%);
+      color: #0B0C10;
+      box-shadow: 0 8px 20px -4px rgba(245, 197, 66, 0.45);
+    }
+    .btn-brand-gold:hover {
+      background: linear-gradient(135deg, #FBD868 0%, #F5C03A 100%);
+    }
+    .btn-brand-gold:active {
+      background: linear-gradient(135deg, #E5AC1E 0%, #D99B10 100%);
+    }
+    .brand-card-accent {
+      border-top: 3px solid #F5C542;
+    }
 
     /* Stile per banner avvisi scaduti HACCP con pulsazione lenta */
     @keyframes alertPulseSlow {
@@ -129,39 +190,44 @@
     }
   </style>
 </head>
-<body class="h-full flex flex-col text-slate-800 antialiased select-none">
+<body class="h-full flex flex-col text-slate-800 bg-brand-canvas antialiased select-none">
 
   <!-- ======================================================== -->
   <!-- 1. SCHERMATA LOGIN (ACCEDI) -->
   <!-- ======================================================== -->
-  <div id="screen-login" class="min-h-full flex flex-col justify-center py-12 sm:px-6 lg:px-8 bg-gradient-to-br from-slate-900 via-slate-800 to-indigo-950 text-white">
+  <div id="screen-login" class="min-h-full flex flex-col justify-center py-10 sm:px-6 lg:px-8 bg-login-obsidian text-white">
     <div class="sm:mx-auto sm:w-full sm:max-w-md text-center px-4">
-      <div class="w-16 h-16 mx-auto rounded-2xl bg-gradient-to-tr from-amber-500 via-amber-600 to-emerald-600 flex items-center justify-center shadow-xl mb-4">
-        <i data-lucide="shield-check" class="w-9 h-9 text-white"></i>
+      <div class="inline-flex items-center justify-center p-1.5 rounded-[1.75rem] bg-gradient-to-tr from-[#F5C542]/40 via-[#0B0C10] to-[#00E043]/40 shadow-2xl mb-4">
+        <img src="/static/img/logo-haccp-ok.png" alt="Logo HACCP OK" class="w-28 h-28 rounded-[1.4rem] brand-logo-glow object-contain">
       </div>
-      <h2 class="text-2xl sm:text-3xl font-extrabold tracking-tight">Fatture Locali &amp; HACCP</h2>
-      <p class="mt-2 text-sm text-slate-300">
-        <span class="text-amber-400 font-semibold">Krügel – Lavis</span> &bull; <span class="text-emerald-400 font-semibold">Cafè L’Incontro – Pergine</span>
+      <h2 class="text-3xl sm:text-4xl font-black tracking-tight">
+        <span class="text-[#F5C542]">HACCP</span> <span class="text-[#00E043]">OK</span>
+      </h2>
+      <p class="mt-1 text-xs font-bold uppercase tracking-[0.2em] text-slate-400">
+        Suite Gestione Locali &amp; Autocontrollo
       </p>
-      <p class="text-xs text-slate-400 mt-1">P.IVA 02562290227</p>
+      <p class="mt-3 text-sm text-slate-300">
+        <span class="text-[#F5C542] font-semibold">Krügel – Lavis</span> &bull; <span class="text-emerald-400 font-semibold">Cafè L’Incontro – Pergine</span>
+      </p>
+      <p class="text-[11px] text-slate-500 mt-0.5 font-mono">P.IVA 02562290227</p>
     </div>
 
-    <div class="mt-8 sm:mx-auto sm:w-full sm:max-w-md px-4">
-      <div class="bg-white py-8 px-6 shadow-2xl rounded-2xl sm:px-10 text-slate-800">
+    <div class="mt-7 sm:mx-auto sm:w-full sm:max-w-md px-4">
+      <div class="bg-white py-8 px-6 shadow-2xl rounded-2xl sm:px-10 text-slate-800 border border-amber-400/30 brand-card-accent">
         <form onsubmit="handleLoginSubmit(event)" class="space-y-5">
           <div>
-            <label for="login-username" class="block text-sm font-semibold text-slate-700">Nome utente</label>
-            <div class="mt-1 relative">
+            <label for="login-username" class="block text-sm font-bold text-slate-800">Nome utente</label>
+            <div class="mt-1.5 relative">
               <input id="login-username" type="text" autocomplete="username" required placeholder="es. admin o cucina.lavis"
-                class="w-full text-base sm:text-sm px-4 py-3 rounded-xl border border-slate-300 focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500">
+                class="w-full text-base sm:text-sm px-4 py-3 rounded-xl border border-slate-300 bg-slate-50/50 focus:bg-white focus:ring-2 focus:ring-amber-400 focus:border-amber-500 outline-none transition-all">
             </div>
           </div>
 
           <div>
-            <label for="login-password" class="block text-sm font-semibold text-slate-700">Password</label>
-            <div class="mt-1 relative">
+            <label for="login-password" class="block text-sm font-bold text-slate-800">Password</label>
+            <div class="mt-1.5 relative">
               <input id="login-password" type="password" autocomplete="current-password" required placeholder="••••••••"
-                class="w-full text-base sm:text-sm px-4 py-3 rounded-xl border border-slate-300 focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500">
+                class="w-full text-base sm:text-sm px-4 py-3 rounded-xl border border-slate-300 bg-slate-50/50 focus:bg-white focus:ring-2 focus:ring-amber-400 focus:border-amber-500 outline-none transition-all">
             </div>
           </div>
 
@@ -169,16 +235,17 @@
 
           <div>
             <button type="submit" id="btn-login-submit"
-              class="w-full flex justify-center py-3.5 px-4 rounded-xl text-base font-bold text-white bg-indigo-600 hover:bg-indigo-700 active:bg-indigo-800 shadow-lg shadow-indigo-600/30 transition-all cursor-pointer">
-              Accedi
+              class="w-full flex justify-center items-center space-x-2 py-3.5 px-4 rounded-xl text-base font-black btn-brand-gold transition-all active:scale-[0.98] cursor-pointer">
+              <span>Accedi alla Suite</span>
+              <i data-lucide="arrow-right" class="w-4 h-4"></i>
             </button>
           </div>
         </form>
 
         <div class="mt-6 pt-5 border-t border-slate-100 text-xs text-slate-500 text-center space-y-1">
-          <p class="font-medium text-slate-700">Account di prova preconfigurati:</p>
-          <p><span class="font-mono bg-slate-100 px-1.5 py-0.5 rounded text-slate-800 font-semibold">admin</span> / <span class="font-mono bg-slate-100 px-1.5 py-0.5 rounded text-slate-800 font-semibold">admin</span> (Amministratore completo)</p>
-          <p><span class="font-mono bg-slate-100 px-1.5 py-0.5 rounded text-slate-800 font-semibold">cucina.lavis</span> / <span class="font-mono bg-slate-100 px-1.5 py-0.5 rounded text-slate-800 font-semibold">cucina</span> (Solo HACCP Lavis)</p>
+          <p class="font-semibold text-slate-700">Account di prova preconfigurati:</p>
+          <p><span class="font-mono bg-amber-50 border border-amber-200/70 px-1.5 py-0.5 rounded text-slate-900 font-bold">admin</span> / <span class="font-mono bg-amber-50 border border-amber-200/70 px-1.5 py-0.5 rounded text-slate-900 font-bold">admin</span> (Amministratore completo)</p>
+          <p><span class="font-mono bg-emerald-50 border border-emerald-200/70 px-1.5 py-0.5 rounded text-slate-900 font-bold">cucina.lavis</span> / <span class="font-mono bg-emerald-50 border border-emerald-200/70 px-1.5 py-0.5 rounded text-slate-900 font-bold">cucina</span> (Solo HACCP Lavis)</p>
         </div>
       </div>
     </div>
@@ -187,22 +254,25 @@
   <!-- ======================================================== -->
   <!-- 2. SCHERMATA SCEGLI IL LOCALE -->
   <!-- ======================================================== -->
-  <div id="screen-choose-venue" class="min-h-full flex flex-col justify-center py-12 px-4 sm:px-6 lg:px-8 bg-slate-100 hidden">
+  <div id="screen-choose-venue" class="min-h-full flex flex-col justify-center py-10 px-4 sm:px-6 lg:px-8 bg-brand-canvas hidden">
     <div class="max-w-2xl mx-auto w-full">
       
-      <div class="flex items-center justify-between mb-8 pb-4 border-b border-slate-200">
-        <div class="flex items-center space-x-3">
-          <div class="w-10 h-10 rounded-xl bg-slate-900 text-white flex items-center justify-center font-bold">
-            <i data-lucide="map-pin" class="w-5 h-5"></i>
-          </div>
+      <div class="bg-brand-obsidian brand-gold-bar rounded-2xl p-5 mb-7 shadow-xl text-white flex flex-wrap items-center justify-between gap-4">
+        <div class="flex items-center space-x-3.5">
+          <img src="/static/img/logo-haccp-ok.png" alt="Logo HACCP OK" class="w-12 h-12 rounded-xl ring-1 ring-amber-400/40 shadow-md flex-shrink-0">
           <div>
-            <h1 class="text-xl font-bold text-slate-900">Scegli il locale</h1>
-            <p class="text-xs text-slate-500">Seleziona il punto vendita su cui operare</p>
+            <div class="flex items-center space-x-1.5">
+              <span class="text-[10px] font-black uppercase tracking-widest text-[#F5C542]">HACCP</span>
+              <span class="text-[10px] font-black uppercase tracking-widest text-[#00E043]">OK</span>
+              <span class="text-[10px] text-slate-400">&bull; Suite Gestione Locali</span>
+            </div>
+            <h1 class="text-xl font-black text-white leading-tight">Scegli il locale</h1>
+            <p class="text-xs text-slate-300">Seleziona il punto vendita su cui operare</p>
           </div>
         </div>
         <div class="flex items-center space-x-2">
-          <span id="venue-user-name" class="text-xs font-semibold text-slate-700 bg-white px-3 py-1.5 rounded-lg border border-slate-200">Utente</span>
-          <button onclick="handleLogout()" class="text-xs text-rose-600 hover:text-rose-800 font-semibold px-3 py-1.5 rounded-lg border border-rose-200 hover:bg-rose-50 transition-colors flex items-center space-x-1">
+          <span id="venue-user-name" class="text-xs font-semibold text-amber-200 bg-white/10 px-3 py-1.5 rounded-lg border border-white/15">Utente</span>
+          <button onclick="handleLogout()" class="text-xs text-rose-300 hover:text-white font-semibold px-3 py-1.5 rounded-lg border border-rose-400/30 bg-rose-500/15 hover:bg-rose-500/30 transition-colors flex items-center space-x-1 cursor-pointer">
             <i data-lucide="log-out" class="w-3.5 h-3.5"></i>
             <span>Esci</span>
           </button>
@@ -219,24 +289,27 @@
   <!-- ======================================================== -->
   <!-- 3. SCHERMATA SCEGLI LA SEZIONE -->
   <!-- ======================================================== -->
-  <div id="screen-choose-section" class="min-h-full flex flex-col justify-center py-12 px-4 sm:px-6 lg:px-8 bg-slate-100 hidden">
+  <div id="screen-choose-section" class="min-h-full flex flex-col justify-center py-10 px-4 sm:px-6 lg:px-8 bg-brand-canvas hidden">
     <div class="max-w-2xl mx-auto w-full">
       
-      <div class="flex items-center justify-between mb-8 pb-4 border-b border-slate-200">
-        <div>
-          <div class="flex items-center space-x-2">
-            <span class="text-xs font-bold uppercase tracking-wider text-slate-400">Locale attivo:</span>
-            <span id="section-venue-badge" class="px-2.5 py-1 rounded-md text-sm font-bold badge-krugel">Krügel – Lavis</span>
+      <div class="bg-brand-obsidian brand-gold-bar rounded-2xl p-5 mb-7 shadow-xl text-white flex flex-wrap items-center justify-between gap-4">
+        <div class="flex items-center space-x-3.5">
+          <img src="/static/img/logo-haccp-ok.png" alt="Logo HACCP OK" class="w-12 h-12 rounded-xl ring-1 ring-amber-400/40 shadow-md flex-shrink-0">
+          <div>
+            <div class="flex items-center space-x-2">
+              <span class="text-[10px] font-bold uppercase tracking-wider text-slate-400">Locale attivo:</span>
+              <span id="section-venue-badge" class="px-2.5 py-0.5 rounded-md text-xs font-bold badge-krugel">Krügel – Lavis</span>
+            </div>
+            <h1 class="text-xl sm:text-2xl font-black text-white mt-1 leading-tight">Scegli la sezione</h1>
           </div>
-          <h1 class="text-2xl font-black text-slate-900 mt-1">Scegli la sezione</h1>
         </div>
 
         <div class="flex items-center space-x-2">
-          <button id="btn-change-venue-from-section" onclick="navigateToChooseVenue()" class="text-xs text-slate-700 bg-white hover:bg-slate-50 font-semibold px-3 py-2 rounded-lg border border-slate-300 transition-colors flex items-center space-x-1 hidden">
-            <i data-lucide="repeat" class="w-3.5 h-3.5"></i>
+          <button id="btn-change-venue-from-section" onclick="navigateToChooseVenue()" class="text-xs text-white bg-white/10 hover:bg-white/20 font-semibold px-3 py-2 rounded-lg border border-white/15 transition-colors flex items-center space-x-1 cursor-pointer hidden">
+            <i data-lucide="repeat" class="w-3.5 h-3.5 text-[#F5C542]"></i>
             <span>Cambia locale</span>
           </button>
-          <button onclick="handleLogout()" class="text-xs text-rose-600 hover:text-rose-800 font-semibold px-3 py-2 rounded-lg border border-rose-200 hover:bg-rose-50 transition-colors flex items-center space-x-1">
+          <button onclick="handleLogout()" class="text-xs text-rose-300 hover:text-white font-semibold px-3 py-2 rounded-lg border border-rose-400/30 bg-rose-500/15 hover:bg-rose-500/30 transition-colors flex items-center space-x-1 cursor-pointer">
             <i data-lucide="log-out" class="w-3.5 h-3.5"></i>
             <span>Esci</span>
           </button>
@@ -246,17 +319,17 @@
       <div id="section-cards-container" class="grid grid-cols-1 md:grid-cols-2 gap-5">
         <!-- Scheda 1: Fatture e Prezzi -->
         <div id="card-section-invoices" onclick="enterSection('invoices')"
-          class="bg-white p-6 rounded-2xl border-2 border-slate-200 hover:border-indigo-600 hover:shadow-xl transition-all cursor-pointer group flex flex-col justify-between">
+          class="bg-white p-6 rounded-2xl border-2 border-slate-200 hover:border-amber-500 hover:shadow-xl transition-all cursor-pointer group flex flex-col justify-between">
           <div>
-            <div class="w-14 h-14 rounded-2xl bg-indigo-50 group-hover:bg-indigo-600 text-indigo-600 group-hover:text-white flex items-center justify-center transition-all mb-4 shadow-sm">
-              <i data-lucide="receipt-text" class="w-8 h-8"></i>
+            <div class="w-14 h-14 rounded-2xl bg-[#0B0C10] text-[#F5C542] group-hover:scale-105 flex items-center justify-center transition-all mb-4 shadow-md ring-1 ring-amber-400/40">
+              <i data-lucide="receipt-text" class="w-7 h-7"></i>
             </div>
-            <h3 class="text-xl font-bold text-slate-900 group-hover:text-indigo-600 transition-colors">Fatture e prezzi</h3>
+            <h3 class="text-xl font-black text-slate-900 group-hover:text-amber-700 transition-colors">Fatture e prezzi</h3>
             <p class="text-xs text-slate-500 mt-2 leading-relaxed">
               Consultazione fatture XML/P7M/ZIP, analisi acquisti degli ultimi 6 mesi, prezzi medi ponderati, minimi, massimi e conversioni confezioni.
             </p>
           </div>
-          <div class="mt-6 pt-4 border-t border-slate-100 flex items-center justify-between text-xs font-semibold text-indigo-600">
+          <div class="mt-6 pt-4 border-t border-slate-100 flex items-center justify-between text-xs font-bold text-amber-700">
             <span>Accedi alla sezione</span>
             <i data-lucide="arrow-right" class="w-4 h-4 transform group-hover:translate-x-1 transition-transform"></i>
           </div>
@@ -264,17 +337,18 @@
 
         <!-- Scheda 2: HACCP -->
         <div id="card-section-haccp" onclick="enterSection('haccp')"
-          class="bg-white p-6 rounded-2xl border-2 border-slate-200 hover:border-emerald-600 hover:shadow-xl transition-all cursor-pointer group flex flex-col justify-between">
+          class="bg-white p-6 rounded-2xl border-2 border-slate-200 hover:border-emerald-500 hover:shadow-xl transition-all cursor-pointer group flex flex-col justify-between">
           <div>
-            <div class="w-14 h-14 rounded-2xl bg-emerald-50 group-hover:bg-emerald-600 text-emerald-600 group-hover:text-white flex items-center justify-center transition-all mb-4 shadow-sm">
-              <i data-lucide="shield-check" class="w-8 h-8"></i>
+            <div class="flex items-center justify-between mb-4">
+              <img src="/static/img/logo-haccp-ok.png" alt="HACCP OK" class="w-14 h-14 rounded-2xl shadow-md ring-1 ring-emerald-400/40 group-hover:scale-105 transition-transform">
+              <span class="text-[10px] font-black uppercase tracking-wider px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">Cucina &amp; Bar</span>
             </div>
-            <h3 class="text-xl font-bold text-slate-900 group-hover:text-emerald-600 transition-colors">HACCP</h3>
+            <h3 class="text-xl font-black text-slate-900 group-hover:text-emerald-700 transition-colors">HACCP OK</h3>
             <p class="text-xs text-slate-500 mt-2 leading-relaxed">
-              Autocontrollo igienico-sanitario: stampa etichette alimenti con durata 48h, temperature frigoriferi (C/NC), cambio olio friggitrici e pulizia settimanale cappa.
+              Autocontrollo igienico-sanitario Cucina e Bar: etichette alimenti, temperature frigoriferi, cambio olio, pulizie periodiche, mobili e report PDF.
             </p>
           </div>
-          <div class="mt-6 pt-4 border-t border-slate-100 flex items-center justify-between text-xs font-semibold text-emerald-600">
+          <div class="mt-6 pt-4 border-t border-slate-100 flex items-center justify-between text-xs font-bold text-emerald-700">
             <span>Accedi alla sezione</span>
             <i data-lucide="arrow-right" class="w-4 h-4 transform group-hover:translate-x-1 transition-transform"></i>
           </div>
@@ -287,53 +361,53 @@
   <!-- ======================================================== -->
   <!-- 4. CONTENITORE PRINCIPALE APP (SEZIONI OPERATIVE) -->
   <!-- ======================================================== -->
-  <div id="screen-main-app" class="min-h-full flex flex-col hidden">
+  <div id="screen-main-app" class="min-h-full flex flex-col bg-brand-canvas hidden">
 
-    <!-- Top Navigation Bar Comune -->
-    <header class="bg-white border-b border-slate-200 sticky top-0 z-30 shadow-xs">
+    <!-- Top Navigation Bar Comune (Obsidian + Gold + Logo HACCP OK) -->
+    <header class="bg-brand-obsidian brand-gold-bar sticky top-0 z-30 shadow-lg text-white">
       <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         
-        <!-- Riga 1: Sede Attiva e Bottoni Navigazione Globale -->
-        <div class="flex items-center justify-between h-16">
+        <!-- Riga 1: Logo, Sede Attiva e Bottoni Navigazione Globale -->
+        <div class="flex items-center justify-between h-16 sm:h-[68px]">
           
-          <div class="flex items-center space-x-3">
-            <div class="w-9 h-9 rounded-xl bg-gradient-to-tr from-amber-600 via-indigo-600 to-emerald-600 flex items-center justify-center text-white shadow-sm flex-shrink-0">
-              <i data-lucide="store" class="w-5 h-5"></i>
-            </div>
-            <div>
+          <div class="flex items-center space-x-3 min-w-0">
+            <img src="/static/img/logo-haccp-ok.png" alt="HACCP OK" onclick="navigateToChooseSection()" title="Torna alla scelta sezione" class="w-11 h-11 rounded-xl shadow-md ring-1 ring-amber-400/45 flex-shrink-0 cursor-pointer hover:scale-105 transition-transform">
+            <div class="min-w-0">
               <div class="flex items-center space-x-2">
-                <span class="text-xs font-semibold text-slate-500 uppercase">Locale attivo:</span>
-                <span id="active-venue-name-header" class="text-base font-extrabold text-slate-900">Krügel – Lavis</span>
+                <span class="hidden sm:inline text-[10px] font-black uppercase tracking-widest text-[#F5C542]">HACCP <span class="text-[#00E043]">OK</span></span>
+                <span class="hidden sm:inline text-slate-600">&bull;</span>
+                <span id="active-venue-name-header" class="text-sm sm:text-base font-extrabold text-white truncate">Krügel – Lavis</span>
               </div>
-              <p id="active-section-name-header" class="text-xs font-semibold text-indigo-600">Sezione: Fatture e prezzi</p>
+              <p id="active-section-name-header" class="text-xs font-semibold text-amber-300 truncate">Sezione: Fatture e prezzi</p>
             </div>
           </div>
 
           <!-- Pulsanti d'azione superiori -->
-          <div class="flex items-center space-x-2 sm:space-x-3">
+          <div class="flex items-center space-x-1.5 sm:space-x-2.5 flex-shrink-0">
             
             <!-- Torna alla scelta macro-sezione (Fatture / HACCP) -->
-            <button onclick="navigateToChooseSection()" class="px-3.5 py-2 rounded-xl text-xs font-bold text-slate-800 bg-slate-100 hover:bg-slate-200 border border-slate-300 flex items-center space-x-1.5 transition-colors cursor-pointer shadow-xs active:scale-95" title="Torna alla scelta tra Fatture e HACCP">
-              <i data-lucide="layout-grid" class="w-4 h-4 text-slate-600"></i>
-              <span>Cambia Sezione</span>
+            <button onclick="navigateToChooseSection()" class="px-3 sm:px-3.5 py-2 rounded-xl text-xs font-bold text-white bg-white/10 hover:bg-white/20 border border-white/15 flex items-center space-x-1.5 transition-colors cursor-pointer shadow-xs active:scale-95" title="Torna alla scelta tra Fatture e HACCP">
+              <i data-lucide="layout-grid" class="w-4 h-4 text-[#F5C542]"></i>
+              <span class="hidden md:inline">Cambia Sezione</span>
+              <span class="md:hidden">Menu</span>
             </button>
 
             <!-- Cambia locale (visibile per chi accede a entrambi) -->
-            <button id="btn-change-venue-header" onclick="navigateToChooseVenue()" class="px-3 py-2 rounded-xl text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 border border-slate-200 flex items-center space-x-1.5 transition-colors hidden">
-              <i data-lucide="repeat" class="w-4 h-4 text-slate-500"></i>
+            <button id="btn-change-venue-header" onclick="navigateToChooseVenue()" class="px-3 py-2 rounded-xl text-xs font-semibold text-slate-200 bg-white/10 hover:bg-white/20 border border-white/15 flex items-center space-x-1.5 transition-colors cursor-pointer hidden">
+              <i data-lucide="repeat" class="w-4 h-4 text-emerald-400"></i>
               <span class="hidden sm:inline">Cambia locale</span>
             </button>
 
             <!-- Gestione utenti (visibile SOLO per amministratore) -->
-            <button id="btn-manage-users-header" onclick="openUsersManagementModal()" class="px-3 py-2 rounded-xl text-xs font-semibold text-indigo-700 bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 flex items-center space-x-1.5 transition-colors hidden">
+            <button id="btn-manage-users-header" onclick="openUsersManagementModal()" class="px-3 py-2 rounded-xl text-xs font-bold text-[#F5C542] bg-amber-500/15 hover:bg-amber-500/25 border border-amber-400/35 flex items-center space-x-1.5 transition-colors cursor-pointer hidden">
               <i data-lucide="users" class="w-4 h-4"></i>
               <span class="hidden sm:inline">Gestione utenti</span>
             </button>
 
             <!-- Esci (per tutti) -->
-            <button onclick="handleLogout()" class="px-3 py-2 rounded-xl text-xs font-semibold text-rose-600 hover:bg-rose-50 border border-rose-200 flex items-center space-x-1 transition-colors">
+            <button onclick="handleLogout()" class="px-3 py-2 rounded-xl text-xs font-semibold text-rose-300 hover:text-white bg-rose-500/15 hover:bg-rose-500/30 border border-rose-400/30 flex items-center space-x-1 transition-colors cursor-pointer">
               <i data-lucide="log-out" class="w-4 h-4"></i>
-              <span>Esci</span>
+              <span class="hidden sm:inline">Esci</span>
             </button>
           </div>
 
@@ -741,21 +815,21 @@
       <div id="section-haccp-content" class="space-y-6 hidden">
 
         <!-- BANNER RESET RAPIDO CONTROLLI HACCP (VISIBILE ESCLUSIVAMENTE PER ADMIN) -->
-        <div id="haccp-admin-reset-container" class="hidden flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 bg-gradient-to-r from-slate-900 via-slate-800 to-indigo-950 text-white p-4 rounded-2xl shadow-md border border-slate-700">
+        <div id="haccp-admin-reset-container" class="hidden flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 bg-brand-obsidian text-white p-4 rounded-2xl shadow-lg border border-amber-400/35">
           <div class="flex items-center space-x-3.5">
-            <div class="w-10 h-10 rounded-xl bg-amber-500/20 text-amber-400 flex items-center justify-center flex-shrink-0 text-xl border border-amber-500/30">
+            <div class="w-10 h-10 rounded-xl bg-amber-400/15 text-[#F5C542] flex items-center justify-center flex-shrink-0 text-xl border border-amber-400/30">
               ⚡
             </div>
             <div>
               <div class="flex items-center space-x-2">
-                <span class="text-[10px] font-black uppercase tracking-widest text-amber-400 bg-amber-500/10 px-2 py-0.5 rounded-full border border-amber-500/20">Funzione Riservata Admin</span>
+                <span class="text-[10px] font-black uppercase tracking-widest text-[#F5C542] bg-amber-400/10 px-2 py-0.5 rounded-full border border-amber-400/25">Funzione Riservata Admin</span>
               </div>
               <h4 class="text-sm font-bold text-white mt-0.5">Reset Rapido Scadenze HACCP</h4>
               <p class="text-xs text-slate-300">Registra automaticamente tutti i controlli come eseguiti e conformi per questo locale, azzerando tutti gli avvisi di scadenza.</p>
             </div>
           </div>
           <div class="flex items-center space-x-2 flex-shrink-0">
-            <button id="btn-admin-reset-haccp-action" onclick="handleAdminResetHaccp()" class="flex items-center justify-center space-x-2 text-xs font-bold bg-amber-500 hover:bg-amber-400 active:bg-amber-600 text-slate-950 px-4 py-2.5 rounded-xl transition-all shadow-md active:scale-95 cursor-pointer whitespace-nowrap">
+            <button id="btn-admin-reset-haccp-action" onclick="handleAdminResetHaccp()" class="flex items-center justify-center space-x-2 text-xs font-black btn-brand-gold px-4 py-2.5 rounded-xl transition-all active:scale-95 cursor-pointer whitespace-nowrap">
               <i data-lucide="check-check" class="w-4 h-4"></i>
               <span>Segna Tutto come Eseguito</span>
             </button>
@@ -769,14 +843,18 @@
 
         <!-- 2.0 MACRO-HUB HACCP (SCELTA AREA: CUCINA vs BAR) -->
         <div id="haccp-macro-hub-view" class="space-y-6">
-          <div class="flex flex-wrap items-center justify-between gap-3 bg-white p-5 rounded-2xl border border-slate-200 shadow-xs">
-            <div>
-              <h2 class="text-xl font-black text-slate-900">Menù Autocontrollo HACCP</h2>
-              <p class="text-xs text-slate-500 mt-0.5">Seleziona la macro-area operativa (Cucina o Bar) per gestire registri, pulizie e controlli</p>
+          <div class="flex flex-wrap items-center justify-between gap-3 bg-white p-5 rounded-2xl border border-amber-200/80 shadow-sm brand-card-accent">
+            <div class="flex items-center space-x-3.5">
+              <img src="/static/img/logo-haccp-ok.png" alt="HACCP OK" class="w-12 h-12 rounded-xl shadow-md ring-1 ring-amber-400/40 flex-shrink-0">
+              <div>
+                <h2 class="text-xl font-black text-slate-900">Menù Autocontrollo <span class="text-amber-600">HACCP</span> <span class="text-emerald-600">OK</span></h2>
+                <p class="text-xs text-slate-500 mt-0.5">Seleziona la macro-area operativa (Cucina o Bar) per gestire registri, pulizie e controlli</p>
+              </div>
             </div>
             <div class="flex items-center space-x-2">
-              <span class="text-xs font-bold px-3 py-1.5 rounded-xl bg-emerald-50 text-emerald-700 border border-emerald-200">
-                Tablet &amp; Touch Friendly
+              <span class="text-xs font-bold px-3 py-1.5 rounded-xl bg-[#0B0C10] text-[#F5C542] border border-amber-400/40 flex items-center space-x-1.5 shadow-xs">
+                <span class="w-2 h-2 rounded-full bg-[#00E043]"></span>
+                <span>Suite HACCP OK</span>
               </span>
             </div>
           </div>
@@ -3374,13 +3452,11 @@
   <!-- MODAL: ESPORTA / STAMPA PDF STORICO SEZIONE HACCP (SOLO ADMIN) -->
   <div id="modal-export-haccp-pdf" class="fixed inset-0 z-50 overflow-y-auto bg-slate-900/60 backdrop-blur-sm flex items-center justify-center hidden p-4">
     <div class="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-lg overflow-hidden animate-scale-in">
-      <div class="p-4 border-b border-slate-200 flex items-center justify-between bg-slate-900 text-white">
-        <div class="flex items-center space-x-2.5">
-          <div class="w-9 h-9 rounded-xl bg-rose-500/20 text-rose-400 border border-rose-500/30 flex items-center justify-center">
-            <i data-lucide="file-text" class="w-5 h-5"></i>
-          </div>
+      <div class="p-4 border-b border-amber-400/35 flex items-center justify-between bg-brand-obsidian text-white">
+        <div class="flex items-center space-x-3">
+          <img src="/static/img/logo-haccp-ok.png" alt="HACCP OK" class="w-10 h-10 rounded-xl ring-1 ring-amber-400/40 shadow-sm flex-shrink-0">
           <div>
-            <span class="text-[10px] font-black uppercase tracking-widest text-amber-400 block">Funzione Riservata Admin</span>
+            <span class="text-[10px] font-black uppercase tracking-widest text-[#F5C542] block">HACCP OK &bull; Funzione Riservata Admin</span>
             <h3 class="font-bold text-base text-white">Esporta Storico HACCP in PDF</h3>
           </div>
         </div>
@@ -3467,6 +3543,6 @@
   </div>
 
   <!-- Scripts (con parametro versione per forzare il refresh della cache browser) -->
-  <script src="/static/js/app.js?v=20261202_weekly_exact_day_v20"></script>
+  <script src="/static/js/app.js?v=20261202_brand_theme_haccp_ok_v21"></script>
 </body>
 </html>

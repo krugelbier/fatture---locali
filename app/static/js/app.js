@@ -355,13 +355,16 @@ function navigateToChooseVenue() {
     card.className = `p-6 rounded-2xl border-2 ${v.borderClass} shadow-md hover:shadow-xl transition-all cursor-pointer flex flex-col justify-between group`;
     card.onclick = () => selectVenue(v.id);
 
+    const accentText = v.id === 1 ? 'text-amber-700' : 'text-emerald-700';
+    const hoverTitle = v.id === 1 ? 'group-hover:text-amber-700' : 'group-hover:text-emerald-700';
+
     card.innerHTML = `
       <div>
         <div class="flex items-center justify-between mb-4">
           <span class="px-2.5 py-1 rounded-md text-xs font-bold ${v.badgeClass}">Sede ${v.id}</span>
           <i data-lucide="arrow-right" class="w-5 h-5 text-slate-400 group-hover:translate-x-1.5 transition-transform"></i>
         </div>
-        <h3 class="text-xl font-black text-slate-900 group-hover:text-indigo-900 transition-colors">${v.name}</h3>
+        <h3 class="text-xl font-black text-slate-900 ${hoverTitle} transition-colors">${v.name}</h3>
         <p class="text-xs text-slate-600 mt-2 font-medium flex items-center space-x-1">
           <i data-lucide="map-pin" class="w-3.5 h-3.5 text-slate-400 flex-shrink-0"></i>
           <span>${v.address}</span>
@@ -371,7 +374,7 @@ function navigateToChooseVenue() {
       </div>
       <div class="mt-6 pt-4 border-t border-slate-100 flex items-center justify-between text-xs font-bold text-slate-800">
         <span>Seleziona questo locale</span>
-        <span class="text-indigo-600">Entra &rarr;</span>
+        <span class="${accentText}">Entra &rarr;</span>
       </div>
     `;
     container.appendChild(card);
@@ -446,10 +449,10 @@ function enterSection(sectionName) {
   const venueName = activeVenueId === 1 ? 'Krügel – Lavis' : 'Cafè L’Incontro – Pergine';
   document.getElementById('active-venue-name-header').textContent = venueName;
 
-  const sectionLabel = sectionName === 'invoices' ? 'Sezione: Fatture e prezzi' : 'Sezione: Autocontrollo HACCP';
+  const sectionLabel = sectionName === 'invoices' ? 'Sezione: Fatture e prezzi' : 'Sezione: Autocontrollo HACCP OK';
   const sectionLabelEl = document.getElementById('active-section-name-header');
   sectionLabelEl.textContent = sectionLabel;
-  sectionLabelEl.className = sectionName === 'invoices' ? 'text-xs font-semibold text-indigo-600' : 'text-xs font-semibold text-emerald-600';
+  sectionLabelEl.className = sectionName === 'invoices' ? 'text-xs font-semibold text-[#F5C542] truncate' : 'text-xs font-semibold text-emerald-400 truncate';
 
   // Pulsante Cambia Locale visibile per chi accede a entrambi
   const btnChangeVenue = document.getElementById('btn-change-venue-header');

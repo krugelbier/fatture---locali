@@ -1,5 +1,6 @@
 # Servizio di generazione PDF ufficiali per registri storici HACCP (solo Amministratore)
 import io
+import os
 import json
 import html
 from datetime import datetime
@@ -11,9 +12,14 @@ from reportlab.lib.units import mm
 from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
 from reportlab.lib.enums import TA_LEFT, TA_CENTER, TA_RIGHT
 from reportlab.platypus import (
-    SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle, HRFlowable
+    SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle, HRFlowable, Image as RLImage
 )
 from reportlab.pdfgen import canvas
+
+_BRAND_LOGO_PATH = os.path.join(
+    os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+    "static", "img", "logo-haccp-ok.png"
+)
 
 
 def _safe_text(val: Any) -> str:
@@ -132,7 +138,7 @@ def build_haccp_section_pdf(
         _safe_text(venue_info.get("comune") or ""),
     ]
     venue_addr = " - ".join([p for p in venue_addr_parts if p])
-    footer_left = f"Registro Autocontrollo HACCP | {venue_name} | {section_title}"
+    footer_left = f"HACCP OK | Registro Autocontrollo | {venue_name} | {section_title}"
 
     doc = SimpleDocTemplate(
         buffer,
@@ -222,35 +228,50 @@ def build_haccp_section_pdf(
 
     story: List[Any] = []
 
-    # 1. Banner intestazione ufficiale HACCP
+    # 1. Banner intestazione ufficiale HACCP OK (Obsidian + Gold + Logo Suite)
     now_str = datetime.now().strftime("%d/%m/%Y %H:%M")
-    banner_table = Table(
-        [
-            [
-                Paragraph(
-                    f"REGISTRO AUTOCONTROLLO HACCP &ndash; {_esc(section_title.upper())}",
-                    st_header_title
-                )
-            ],
-            [
-                Paragraph(
-                    f"<b>{_esc(area_label)}</b> &nbsp;|&nbsp; {_esc(venue_name)}"
-                    + (f" ({_esc(venue_addr)})" if venue_addr else ""),
-                    st_header_sub
-                )
-            ],
-        ],
-        colWidths=[usable_w],
+    obsidian_bg = colors.HexColor("#0B0C10")
+    brand_gold = colors.HexColor("#F5C542")
+
+    title_block = Paragraph(
+        f"<font color='#F5C542'><b>HACCP</b></font> <font color='#00E043'><b>OK</b></font>"
+        f" &nbsp;|&nbsp; {_esc(section_title.upper())}<br/>"
+        f"<font size='8.5' color='#E2E8F0'><b>{_esc(area_label)}</b> &nbsp;&bull;&nbsp; {_esc(venue_name)}"
+        + (f" ({_esc(venue_addr)})" if venue_addr else "")
+        + "</font>",
+        st_header_title,
     )
-    banner_table.setStyle(TableStyle([
-        ("BACKGROUND", (0, 0), (-1, -1), accent),
-        ("LEFTPADDING", (0, 0), (-1, -1), 10),
-        ("RIGHTPADDING", (0, 0), (-1, -1), 10),
-        ("TOPPADDING", (0, 0), (-1, 0), 9),
-        ("BOTTOMPADDING", (0, 0), (-1, 0), 2),
-        ("TOPPADDING", (0, 1), (-1, 1), 1),
-        ("BOTTOMPADDING", (0, 1), (-1, 1), 8),
-    ]))
+
+    if os.path.exists(_BRAND_LOGO_PATH):
+        logo_flow = RLImage(_BRAND_LOGO_PATH, width=15 * mm, height=15 * mm)
+        banner_table = Table(
+            [[logo_flow, title_block]],
+            colWidths=[19 * mm, usable_w - 19 * mm],
+        )
+        banner_table.setStyle(TableStyle([
+            ("BACKGROUND", (0, 0), (-1, -1), obsidian_bg),
+            ("LINEBELOW", (0, 0), (-1, -1), 2.2, brand_gold),
+            ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+            ("LEFTPADDING", (0, 0), (0, 0), 8),
+            ("RIGHTPADDING", (0, 0), (0, 0), 4),
+            ("LEFTPADDING", (1, 0), (1, 0), 4),
+            ("RIGHTPADDING", (1, 0), (1, 0), 10),
+            ("TOPPADDING", (0, 0), (-1, -1), 7),
+            ("BOTTOMPADDING", (0, 0), (-1, -1), 7),
+        ]))
+    else:
+        banner_table = Table(
+            [[title_block]],
+            colWidths=[usable_w],
+        )
+        banner_table.setStyle(TableStyle([
+            ("BACKGROUND", (0, 0), (-1, -1), obsidian_bg),
+            ("LINEBELOW", (0, 0), (-1, -1), 2.2, brand_gold),
+            ("LEFTPADDING", (0, 0), (-1, -1), 10),
+            ("RIGHTPADDING", (0, 0), (-1, -1), 10),
+            ("TOPPADDING", (0, 0), (-1, -1), 8),
+            ("BOTTOMPADDING", (0, 0), (-1, -1), 8),
+        ]))
     story.append(banner_table)
     story.append(Spacer(1, 4 * mm))
 
@@ -327,8 +348,9 @@ def build_haccp_section_pdf(
 
         data_table = Table(table_data, colWidths=scaled_widths, repeatRows=1)
         tbl_style = [
-            ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#1e293b")),
+            ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#12141B")),
             ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
+            ("LINEBELOW", (0, 0), (-1, 0), 1.2, brand_gold),
             ("VALIGN", (0, 0), (-1, -1), "TOP"),
             ("GRID", (0, 0), (-1, -1), 0.4, colors.HexColor("#cbd5e1")),
             ("LEFTPADDING", (0, 0), (-1, -1), 5),
