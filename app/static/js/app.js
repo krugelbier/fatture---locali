@@ -2047,9 +2047,12 @@ async function loadHaccpOil() {
         if (days <= 3) {
           statusColor = 'border-emerald-300 bg-emerald-50/20';
           statusBadge = `<span class="px-2.5 py-0.5 rounded-full text-xs font-bold bg-emerald-100 text-emerald-800">Olio Fresco (${days} gg fa)</span>`;
-        } else if (days <= 7) {
+        } else if (days < 7) {
           statusColor = 'border-amber-300 bg-amber-50/20';
           statusBadge = `<span class="px-2.5 py-0.5 rounded-full text-xs font-bold bg-amber-100 text-amber-800">In Uso (${days} gg fa)</span>`;
+        } else if (days === 7) {
+          statusColor = 'border-rose-400 bg-rose-50/30';
+          statusBadge = `<span class="px-2.5 py-0.5 rounded-full text-xs font-bold bg-rose-100 text-rose-800">⚠️ Scade oggi (7 gg)</span>`;
         } else {
           statusColor = 'border-rose-300 bg-rose-50/30';
           statusBadge = `<span class="px-2.5 py-0.5 rounded-full text-xs font-bold bg-rose-100 text-rose-800">Da Sostituire (${days} gg fa)</span>`;
@@ -2306,26 +2309,29 @@ async function loadHaccpHood() {
           </div>
           <h4 class="text-xl font-black text-slate-900 mt-1">Pulizia Cappa Settimanale Eseguita</h4>
           <p class="text-xs text-slate-600 mt-1">
-            Effettuata il <strong>${rec.data_pulizia}</strong> ore <strong>${rec.ora_pulizia || '--:--'}</strong> da <strong>${rec.operatore}</strong>
+            Effettuata il <strong>${formatDisplayDate(rec.data_pulizia)}</strong>${rec.ora_pulizia ? ` ore <strong>${rec.ora_pulizia}</strong>` : ''} da <strong>${escapeHtml(rec.operatore)}</strong>
+            ${data.prossima_scadenza_label ? ` &bull; Prossima scadenza: <strong class="text-emerald-700">${data.prossima_scadenza_label}</strong>` : ''}
           </p>
-          <p class="text-xs text-slate-500 mt-0.5">${rec.note ? `Note: ${rec.note}` : 'Filtri lavati e canali sgrassati secondo procedura HACCP.'}</p>
+          ${rec.note ? `<p class="text-xs text-slate-500 mt-0.5">Note: ${escapeHtml(rec.note)}</p>` : ''}
         </div>
         <div>
-          <button onclick="openRecordHoodModal('${data.week_iso}')" class="px-4 py-2.5 rounded-xl text-xs font-bold text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 transition-colors shadow-xs">
-            Aggiorna Registrazione
+          <button onclick="openRecordHoodModal('${data.week_iso}')" class="px-4 py-2.5 rounded-xl text-xs font-bold text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 transition-colors shadow-xs cursor-pointer">
+            Registra Nuova Pulizia
           </button>
         </div>
       `;
     } else {
-      card.className = 'p-6 rounded-2xl border-2 border-amber-300 bg-amber-50/40 transition-all flex flex-col md:flex-row md:items-center justify-between gap-4';
+      card.className = 'p-6 rounded-2xl border-2 border-rose-300 bg-rose-50/40 transition-all flex flex-col md:flex-row md:items-center justify-between gap-4';
       card.innerHTML = `
         <div>
           <div class="flex items-center space-x-2">
-            <span class="px-2.5 py-0.5 rounded-full text-xs font-bold bg-amber-100 text-amber-800">⚠️ DA FARE</span>
-            <span class="text-xs font-mono text-slate-500">${data.week_iso} (Settimana ${data.week_number} del ${data.year})</span>
+            <span class="px-2.5 py-0.5 rounded-full text-xs font-bold bg-rose-100 text-rose-800">⚠️ ${escapeHtml((data.overdue_text || 'DA FARE').toUpperCase())}</span>
+            ${data.prossima_scadenza_label ? `<span class="text-xs font-mono text-slate-500">Scadenza: ${data.prossima_scadenza_label}</span>` : ''}
           </div>
-          <h4 class="text-xl font-black text-slate-900 mt-1">Pulizia Cappa per la Settimana Corrente in Sospeso</h4>
-          <p class="text-xs text-slate-600 mt-1">Sanificazione e lavaggio filtri della cappa d'aspirazione obbligatori da piano HACCP.</p>
+          <h4 class="text-xl font-black text-slate-900 mt-1">Pulizia Cappa da Effettuare</h4>
+          <p class="text-xs text-slate-600 mt-1">
+            ${rec ? `Ultima pulizia: <strong>${formatDisplayDate(rec.data_pulizia)}</strong> (${escapeHtml(rec.operatore)}). ` : ''}Sanificazione e lavaggio filtri della cappa d'aspirazione (cadenza: ogni 7 giorni).
+          </p>
         </div>
         <div>
           <button onclick="openRecordHoodModal('${data.week_iso}')" class="w-full md:w-auto px-6 py-3.5 rounded-xl text-sm font-bold text-white bg-slate-900 hover:bg-slate-800 transition-all shadow-md flex items-center justify-center space-x-2">
@@ -2413,7 +2419,7 @@ async function loadHaccpHoodHistory() {
         <td class="py-2.5 px-4 font-mono font-bold text-slate-900">${r.settimana_riferimento}</td>
         <td class="py-2.5 px-4 font-mono text-slate-700">${r.data_pulizia} ${r.ora_pulizia ? `ore ${r.ora_pulizia}` : ''}</td>
         <td class="py-2.5 px-4 font-semibold text-slate-800">${r.operatore}</td>
-        <td class="py-2.5 px-4 text-slate-600">${r.note || 'Pulizia regolare e sanificazione'}</td>
+        <td class="py-2.5 px-4 text-slate-600">${escapeHtml(r.note || '--')}</td>
       `;
       tbody.appendChild(tr);
     });
@@ -2569,7 +2575,7 @@ async function loadHaccpCleaning(tipo) {
             <td class="py-2.5 px-4 font-mono font-bold text-slate-900">${r.data_esecuzione} ${r.ora_esecuzione ? `ore ${r.ora_esecuzione}` : ''}</td>
             <td class="py-2.5 px-4 font-semibold text-slate-800">${escapeHtml(r.operatore)}</td>
             <td class="py-2.5 px-4 font-mono font-bold text-emerald-900 bg-emerald-50/40">${r.prossima_scadenza || '--'}</td>
-            <td class="py-2.5 px-4 text-slate-600">${escapeHtml(r.note || 'Sanificazione conforme')}</td>
+            <td class="py-2.5 px-4 text-slate-600">${escapeHtml(r.note || '--')}</td>
           `;
           tbody.appendChild(tr);
         });

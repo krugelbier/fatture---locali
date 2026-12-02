@@ -926,21 +926,36 @@ def get_hood_status(sede_id: int = Query(...), user: dict = Depends(get_current_
     if not (user_has_permission(user, sede_id, "haccp.hood.view") or user_has_permission(user, sede_id, "haccp.hood.record")):
         raise HTTPException(status_code=403, detail="Permesso non accordato per visualizzare la pulizia cappa.")
 
-    year, week, mon_str, sun_str = HaccpService.get_current_iso_week()
+    today = datetime.now().date()
+    year, week, mon_str, sun_str = HaccpService.get_current_iso_week(today)
     label = HaccpService.format_iso_week_label(year, week, mon_str, sun_str)
 
     conn = get_db()
     cursor = conn.cursor()
     cursor.execute("""
         SELECT * FROM haccp_pulizia_cappa
-        WHERE sede_id = ? AND anno = ? AND settimana_numero = ?
-        ORDER BY id DESC LIMIT 1
-    """, (sede_id, year, week))
+        WHERE sede_id = ?
+        ORDER BY data_pulizia DESC, ora_pulizia DESC, id DESC
+        LIMIT 1
+    """, (sede_id,))
     record = cursor.fetchone()
     conn.close()
 
-    is_done = record is not None
     rec_dict = dict(record) if record else None
+    if rec_dict:
+        last_date = _parse_date_only(rec_dict["data_pulizia"])
+        deadline_date = last_date + timedelta(days=7)
+        is_due, days_late, overdue_txt = _eval_daily_deadline(deadline_date, today, feminine=True)
+        is_done = not is_due
+        next_scad_str = deadline_date.strftime("%Y-%m-%d")
+        next_scad_label = deadline_date.strftime("%d/%m/%Y")
+    else:
+        is_done = False
+        is_due = True
+        days_late = 0
+        overdue_txt = "Prima registrazione da effettuare"
+        next_scad_str = None
+        next_scad_label = None
 
     return {
         "anno": year,
@@ -951,6 +966,11 @@ def get_hood_status(sede_id: int = Query(...), user: dict = Depends(get_current_
         "data_inizio": mon_str,
         "data_fine": sun_str,
         "etichetta_settimana": label,
+        "prossima_scadenza": next_scad_str,
+        "prossima_scadenza_label": next_scad_label,
+        "is_overdue": is_due,
+        "days_overdue": days_late,
+        "overdue_text": overdue_txt,
         "stato": "ESEGUITA" if is_done else "DA_FARE",
         "status": "ESEGUITA" if is_done else "DA_FARE",
         "dettaglio_registrazione": rec_dict,
