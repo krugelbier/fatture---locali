@@ -2519,7 +2519,7 @@ async function loadHaccpCleaning(tipo) {
         const isOverdue = statusData.is_overdue;
         const borderCol = isOverdue ? 'border-rose-300 bg-rose-50/40' : 'border-emerald-300 bg-emerald-50/30';
         const badge = isOverdue
-          ? `<span class="px-2.5 py-0.5 rounded-full text-xs font-bold bg-rose-100 text-rose-800">⚠️ SCADUTA DA ${statusData.giorni_scaduti} GG</span>`
+          ? `<span class="px-2.5 py-0.5 rounded-full text-xs font-bold bg-rose-100 text-rose-800">⚠️ ${statusData.due_today || !statusData.giorni_scaduti ? 'SCADE OGGI' : `SCADUTA DA ${statusData.giorni_scaduti} GG`}</span>`
           : `<span class="px-2.5 py-0.5 rounded-full text-xs font-bold bg-emerald-100 text-emerald-800">CONFORME HACCP</span>`;
 
         cardEl.className = `p-5 rounded-2xl border-2 ${borderCol} flex flex-col sm:flex-row sm:items-center justify-between gap-4`;
@@ -2718,7 +2718,7 @@ async function loadHaccpPests() {
         const isOverdue = statusData.is_overdue;
         const borderCol = isOverdue ? 'border-rose-300 bg-rose-50/40' : 'border-emerald-300 bg-emerald-50/30';
         const badge = isOverdue
-          ? `<span class="px-2.5 py-0.5 rounded-full text-xs font-bold bg-rose-100 text-rose-800">⚠️ SCADUTO DA ${statusData.giorni_scaduti} GG</span>`
+          ? `<span class="px-2.5 py-0.5 rounded-full text-xs font-bold bg-rose-100 text-rose-800">⚠️ ${statusData.due_today || !statusData.days_overdue ? 'SCADE OGGI' : `SCADUTO DA ${statusData.days_overdue} GG`}</span>`
           : `<span class="px-2.5 py-0.5 rounded-full text-xs font-bold bg-emerald-100 text-emerald-800">CONFORME HACCP</span>`;
         const outcomeBadge = statusData.has_presenze
           ? `<span class="px-2.5 py-0.5 rounded-full text-xs font-bold bg-rose-100 text-rose-800">Presenze rilevate nell'ultimo controllo</span>`
@@ -3169,7 +3169,7 @@ async function loadHaccpAlerts() {
             <div class="flex items-center space-x-2">
               <i data-lucide="alert-octagon" class="w-5 h-5 text-rose-600 animate-bounce"></i>
               <h4 class="font-black text-sm text-rose-900 uppercase tracking-wider">
-                Attenzione: ${currentHaccpAlerts.length} ${currentHaccpAlerts.length === 1 ? 'attività o controllo scaduto' : 'attività o controlli scaduti'}
+                Attenzione: ${currentHaccpAlerts.length} ${currentHaccpAlerts.length === 1 ? 'controllo in scadenza oggi o scaduto' : 'controlli in scadenza oggi o scaduti'}
               </h4>
             </div>
             <span class="text-xs font-bold text-rose-700 bg-rose-100 px-2.5 py-0.5 rounded-full">
@@ -3195,7 +3195,7 @@ async function loadHaccpAlerts() {
                     </span>
                   </div>
                   <p class="text-[11px] text-slate-600 mt-0.5 leading-snug">
-                    ${a.is_first_time ? 'Nessun controllo precedente inserito' : (a.ultima_registrazione ? `Ultimo controllo: <span class="font-mono font-semibold">${formatDisplayDateTime(a.ultima_registrazione)}</span>` : escapeHtml(a.messaggio || ''))}
+                    ${a.is_first_time ? 'Nessun controllo precedente inserito' : (a.ultima_registrazione ? `Ultimo controllo: <span class="font-mono font-semibold">${formatDisplayDate(a.ultima_registrazione)}</span>` : escapeHtml(a.messaggio || ''))}
                   </p>
                 </div>
               </div>
@@ -3317,7 +3317,7 @@ function renderTabSpecificAlerts() {
           <div class="flex items-center space-x-2">
             <i data-lucide="alert-triangle" class="w-5 h-5 text-rose-600 flex-shrink-0"></i>
             <div>
-              <strong class="font-black text-rose-900 block">${matchingAlerts.length === 1 ? 'Attenzione: controllo scaduto per questa scheda' : `Attenzione: ${matchingAlerts.length} controlli scaduti per questa scheda`}</strong>
+              <strong class="font-black text-rose-900 block">${matchingAlerts.length === 1 ? 'Attenzione: controllo in scadenza oggi o scaduto per questa scheda' : `Attenzione: ${matchingAlerts.length} controlli in scadenza oggi o scaduti per questa scheda`}</strong>
               <span class="text-rose-800">${matchingAlerts.map(a => `${a.nome_attrezzatura}: ${a.overdue_text}`).join(' • ')}</span>
             </div>
           </div>

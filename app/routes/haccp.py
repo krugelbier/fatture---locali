@@ -20,6 +20,28 @@ def verify_sede_permission(user: dict, sede_id: int, permission: str):
             detail=f"Permesso non accordato ({permission}) per il locale specificato."
         )
 
+def _parse_date_only(d_str: Optional[str]) -> date:
+    """Estrae esclusivamente la data (YYYY-MM-DD) ignorando l'orario."""
+    s = (d_str or "").strip()[:10]
+    return datetime.strptime(s, "%Y-%m-%d").date()
+
+def _eval_daily_deadline(deadline_date: date, today: date, feminine: bool = True):
+    """
+    Valuta la scadenza in base alla sola giornata di calendario (senza orario).
+    Ritorna (is_due_or_overdue, days_late, badge_text).
+    - today < deadline_date  -> (False, 0, "In regola")
+    - today == deadline_date -> (True, 0, "Scade oggi")
+    - today > deadline_date  -> (True, N, "Scaduta/Scaduto da N giorni")
+    """
+    if today < deadline_date:
+        return False, 0, "In regola"
+    days_late = (today - deadline_date).days
+    if days_late == 0:
+        return True, 0, "Scade oggi"
+    agg = "Scaduta" if feminine else "Scaduto"
+    unit = "giorno" if days_late == 1 else "giorni"
+    return True, days_late, f"{agg} da {days_late} {unit}"
+
 # ========================================================
 # 1. HACCP - ETICHETTE ALIMENTI & LOTTI
 # ========================================================
@@ -1029,9 +1051,8 @@ def get_cleaning_status(
     today = datetime.now().date()
     if last_row:
         rec = dict(last_row)
-        scadenza_date = datetime.strptime(rec["prossima_scadenza"], "%Y-%m-%d").date()
-        is_overdue = today > scadenza_date
-        days_diff = (today - scadenza_date).days if is_overdue else 0
+        scadenza_date = _parse_date_only(rec["prossima_scadenza"])
+        is_overdue, days_diff, overdue_text = _eval_daily_deadline(scadenza_date, today, feminine=True)
         return {
             "tipo_pulizia": tipo_pulizia,
             "has_record": True,
@@ -1042,7 +1063,9 @@ def get_cleaning_status(
             "giorni_scaduti": days_diff,
             "prossima_scadenza": rec["prossima_scadenza"],
             "is_overdue": is_overdue,
+            "due_today": today == scadenza_date,
             "days_overdue": days_diff,
+            "overdue_text": overdue_text,
             "status": "SCADUTA" if is_overdue else "IN_REGOLA"
         }
     else:
@@ -1178,15 +1201,16 @@ def get_pests_status(sede_id: int = Query(...), user: dict = Depends(get_current
     if last_row:
         rec = dict(last_row)
         rec["risposte"] = json.loads(rec["risposte_json"]) if rec.get("risposte_json") else []
-        scadenza_date = datetime.strptime(rec["prossima_scadenza"], "%Y-%m-%d").date()
-        is_overdue = today > scadenza_date
-        days_diff = (today - scadenza_date).days if is_overdue else 0
+        scadenza_date = _parse_date_only(rec["prossima_scadenza"])
+        is_overdue, days_diff, overdue_text = _eval_daily_deadline(scadenza_date, today, feminine=False)
         return {
             "has_record": True,
             "last_record": rec,
             "prossima_scadenza": rec["prossima_scadenza"],
             "is_overdue": is_overdue,
+            "due_today": today == scadenza_date,
             "days_overdue": days_diff,
+            "overdue_text": overdue_text,
             "has_presenze": bool(rec["has_presenze"]),
             "status": "SCADUTO" if is_overdue else "IN_REGOLA"
         }
@@ -1390,22 +1414,15 @@ def list_furniture(
             f["ultimo_operatore"] = last_dict["operatore"]
             f["ultime_note"] = last_dict["note"]
 
-            try:
-                last_dt = datetime.strptime(f["ultima_data"], "%Y-%m-%d %H:%M")
-            except ValueError:
-                last_dt = datetime.strptime(f["ultima_data"][:10], "%Y-%m-%d")
-
-            deadline = last_dt + timedelta(days=7)
-            f["prossima_scadenza"] = deadline.strftime("%Y-%m-%d")
-            f["prossima_scadenza_label"] = deadline.strftime("%d/%m/%Y")
-            giorni_da = (now.date() - last_dt.date()).days
+            last_date = _parse_date_only(last_dict["data_pulizia"])
+            deadline_date = last_date + timedelta(days=7)
+            f["prossima_scadenza"] = deadline_date.strftime("%Y-%m-%d")
+            f["prossima_scadenza_label"] = deadline_date.strftime("%d/%m/%Y")
+            giorni_da = (now.date() - last_date).days
             f["giorni_da_ultima_pulizia"] = max(0, giorni_da)
-            f["is_scaduto"] = now > deadline
-            if f["is_scaduto"]:
-                delta_scad = now - deadline
-                f["overdue_text"] = f"Scaduta da {HaccpService.format_time_elapsed(delta_scad)}"
-            else:
-                f["overdue_text"] = "In regola"
+            is_due, _, overdue_txt = _eval_daily_deadline(deadline_date, now.date(), feminine=True)
+            f["is_scaduto"] = is_due
+            f["overdue_text"] = overdue_txt
         else:
             f["ultimo_intervento"] = None
             f["ultima_data"] = None
@@ -1665,21 +1682,15 @@ def get_bar_cleaning_overview(
             item["ultima_data"] = f"{last_dict['data_esecuzione']} {last_dict['ora_esecuzione'] or '00:00'}"
             item["ultimo_operatore"] = last_dict["operatore"]
             item["ultime_note"] = last_dict["note"]
-            try:
-                last_dt = datetime.strptime(item["ultima_data"], "%Y-%m-%d %H:%M")
-            except ValueError:
-                last_dt = datetime.strptime(item["ultima_data"][:10], "%Y-%m-%d")
-
-            deadline = last_dt + timedelta(days=7)
-            item["prossima_scadenza"] = deadline.strftime("%Y-%m-%d")
-            item["prossima_scadenza_label"] = deadline.strftime("%d/%m/%Y")
-            item["is_scaduto"] = now > deadline
-            if item["is_scaduto"]:
+            last_date = _parse_date_only(last_dict["data_esecuzione"])
+            deadline_date = last_date + timedelta(days=7)
+            item["prossima_scadenza"] = deadline_date.strftime("%Y-%m-%d")
+            item["prossima_scadenza_label"] = deadline_date.strftime("%d/%m/%Y")
+            is_due, _, overdue_txt = _eval_daily_deadline(deadline_date, now.date(), feminine=True)
+            item["is_scaduto"] = is_due
+            item["overdue_text"] = overdue_txt
+            if is_due:
                 overdue_count += 1
-                delta_scad = now - deadline
-                item["overdue_text"] = f"Scaduta da {HaccpService.format_time_elapsed(delta_scad)}"
-            else:
-                item["overdue_text"] = "In regola"
         else:
             overdue_count += 1
             item["ultima_data"] = None
@@ -1794,7 +1805,7 @@ def get_haccp_alerts(
     today = now.date()
     alerts = []
 
-    # 1. Pulizia Cappa (scaduta dopo più di 7 giorni)
+    # 1. Pulizia Cappa (cadenza 7 giorni, controllo su giornata di scadenza)
     if user_has_permission(user, sede_id, "haccp.hood.view") or user_has_permission(user, sede_id, "haccp.hood.record"):
         cursor.execute("""
             SELECT data_pulizia, ora_pulizia, operatore
@@ -1818,16 +1829,10 @@ def get_haccp_alerts(
                 "messaggio": "Pulizia cappa: Prima registrazione da effettuare"
             })
         else:
-            last_dt_str = f"{hood_row['data_pulizia']} {hood_row['ora_pulizia'] or '00:00'}"
-            try:
-                last_dt = datetime.strptime(last_dt_str, "%Y-%m-%d %H:%M")
-            except ValueError:
-                last_dt = datetime.strptime(last_dt_str[:16], "%Y-%m-%d %H:%M")
-            
-            deadline = last_dt + timedelta(days=7)
-            if now > deadline:
-                delta_scad = now - deadline
-                txt_scad = HaccpService.format_time_elapsed(delta_scad)
+            last_date = _parse_date_only(hood_row["data_pulizia"])
+            deadline_date = last_date + timedelta(days=7)
+            is_due, _, overdue_txt = _eval_daily_deadline(deadline_date, today, feminine=True)
+            if is_due:
                 alerts.append({
                     "id": "alert-hood-overdue",
                     "tipo": "hood",
@@ -1835,13 +1840,13 @@ def get_haccp_alerts(
                     "titolo": "Pulizia cappa di aspirazione",
                     "nome_attrezzatura": "Cappa aspirazione fumi",
                     "is_first_time": False,
-                    "ultima_registrazione": last_dt_str,
-                    "scadenza": deadline.strftime("%Y-%m-%d %H:%M"),
-                    "overdue_text": f"Scaduta da {txt_scad}",
-                    "messaggio": f"Pulizia cappa: scaduta da {txt_scad} (Ultima: {last_dt.strftime('%d/%m/%Y %H:%M')})"
+                    "ultima_registrazione": hood_row["data_pulizia"],
+                    "scadenza": deadline_date.strftime("%Y-%m-%d"),
+                    "overdue_text": overdue_txt,
+                    "messaggio": f"Pulizia cappa: {overdue_txt.lower()} (Ultima: {last_date.strftime('%d/%m/%Y')})"
                 })
 
-    # 2. Controllo Frigoriferi CUCINA (scaduto dopo più di 24 ore, per ogni frigorifero cucina attivo)
+    # 2. Controllo Frigoriferi CUCINA (controllo giornaliero su data, senza orario)
     if user_has_permission(user, sede_id, "haccp.temp.view") or user_has_permission(user, sede_id, "haccp.temp.record"):
         cursor.execute("SELECT id, nome FROM haccp_frigoriferi WHERE sede_id = ? AND is_active = 1 AND COALESCE(area, 'cucina') = 'cucina'", (sede_id,))
         for fr in cursor.fetchall():
@@ -1868,16 +1873,10 @@ def get_haccp_alerts(
                     "messaggio": f"Frigorifero '{fr['nome']}': Prima registrazione da effettuare"
                 })
             else:
-                last_dt_str = f"{t_row['data_controllo']} {t_row['ora_controllo']}"
-                try:
-                    last_dt = datetime.strptime(last_dt_str, "%Y-%m-%d %H:%M")
-                except ValueError:
-                    last_dt = datetime.strptime(last_dt_str[:16], "%Y-%m-%d %H:%M")
-                
-                deadline = last_dt + timedelta(hours=24)
-                if now > deadline:
-                    delta_scad = now - deadline
-                    txt_scad = HaccpService.format_time_elapsed(delta_scad)
+                last_date = _parse_date_only(t_row["data_controllo"])
+                deadline_date = last_date + timedelta(days=1)
+                is_due, _, overdue_txt = _eval_daily_deadline(deadline_date, today, feminine=False)
+                if is_due:
                     alerts.append({
                         "id": f"alert-fridge-{fr['id']}-overdue",
                         "tipo": "temp",
@@ -1886,13 +1885,13 @@ def get_haccp_alerts(
                         "target_id": fr["id"],
                         "nome_attrezzatura": fr["nome"],
                         "is_first_time": False,
-                        "ultima_registrazione": last_dt_str,
-                        "scadenza": deadline.strftime("%Y-%m-%d %H:%M"),
-                        "overdue_text": f"Scaduto da {txt_scad}",
-                        "messaggio": f"Frigorifero '{fr['nome']}': controllo temperatura scaduto da {txt_scad} (Ultimo: {last_dt.strftime('%d/%m %H:%M')})"
+                        "ultima_registrazione": t_row["data_controllo"],
+                        "scadenza": deadline_date.strftime("%Y-%m-%d"),
+                        "overdue_text": overdue_txt,
+                        "messaggio": f"Frigorifero '{fr['nome']}': {overdue_txt.lower()} (Ultimo: {last_date.strftime('%d/%m/%Y')})"
                     })
 
-    # 3. Cambio Olio Friggitrici (scaduto dopo più di 7 giorni, per ogni friggitrice)
+    # 3. Cambio Olio Friggitrici (cadenza 7 giorni su data, senza orario)
     if user_has_permission(user, sede_id, "haccp.oil.view") or user_has_permission(user, sede_id, "haccp.oil.record"):
         cursor.execute("SELECT id, nome FROM haccp_friggitrici WHERE sede_id = ? AND is_active = 1", (sede_id,))
         for fg in cursor.fetchall():
@@ -1919,16 +1918,10 @@ def get_haccp_alerts(
                     "messaggio": f"Friggitrice '{fg['nome']}': Prima registrazione da effettuare"
                 })
             else:
-                last_dt_str = f"{o_row['data_cambio']} {o_row['ora_cambio'] or '00:00'}"
-                try:
-                    last_dt = datetime.strptime(last_dt_str, "%Y-%m-%d %H:%M")
-                except ValueError:
-                    last_dt = datetime.strptime(last_dt_str[:16], "%Y-%m-%d %H:%M")
-                
-                deadline = last_dt + timedelta(days=7)
-                if now > deadline:
-                    delta_scad = now - deadline
-                    txt_scad = HaccpService.format_time_elapsed(delta_scad)
+                last_date = _parse_date_only(o_row["data_cambio"])
+                deadline_date = last_date + timedelta(days=7)
+                is_due, _, overdue_txt = _eval_daily_deadline(deadline_date, today, feminine=False)
+                if is_due:
                     alerts.append({
                         "id": f"alert-fryer-{fg['id']}-overdue",
                         "tipo": "oil",
@@ -1937,13 +1930,13 @@ def get_haccp_alerts(
                         "target_id": fg["id"],
                         "nome_attrezzatura": fg["nome"],
                         "is_first_time": False,
-                        "ultima_registrazione": last_dt_str,
-                        "scadenza": deadline.strftime("%Y-%m-%d %H:%M"),
-                        "overdue_text": f"Scaduto da {txt_scad}",
-                        "messaggio": f"Friggitrice '{fg['nome']}': cambio olio scaduto da {txt_scad} (Ultimo: {last_dt.strftime('%d/%m/%Y')})"
+                        "ultima_registrazione": o_row["data_cambio"],
+                        "scadenza": deadline_date.strftime("%Y-%m-%d"),
+                        "overdue_text": overdue_txt,
+                        "messaggio": f"Friggitrice '{fg['nome']}': cambio olio {overdue_txt.lower()} (Ultimo: {last_date.strftime('%d/%m/%Y')})"
                     })
 
-    # 4. Pulizie Generali (Muri: 1 mese, Vetri: 1 mese, Magazzino: 7 giorni, Dispensa: 7 giorni)
+    # 4. Pulizie Generali (Muri: 1 mese, Vetri: 1 mese, Magazzino: 7 giorni, Dispensa: 7 giorni - su data)
     cleanings_cfg = [
         ("muri", "Pulizia muri", "cleaning_walls", "haccp.cleaning.walls"),
         ("vetri", "Pulizia vetri", "cleaning_windows", "haccp.cleaning.windows"),
@@ -1974,20 +1967,14 @@ def get_haccp_alerts(
                     "messaggio": f"{label_p}: Prima registrazione da effettuare"
                 })
             else:
-                last_dt_str = f"{p_row['data_esecuzione']} {p_row['ora_esecuzione'] or '00:00'}"
-                try:
-                    last_dt = datetime.strptime(last_dt_str, "%Y-%m-%d %H:%M")
-                except ValueError:
-                    last_dt = datetime.strptime(last_dt_str[:16], "%Y-%m-%d %H:%M")
-
+                last_date = _parse_date_only(p_row["data_esecuzione"])
                 if tipo_p in ("muri", "vetri"):
-                    deadline_dt = HaccpService.add_calendar_month(last_dt)
+                    deadline_date = HaccpService.add_calendar_month(last_date)
                 else:
-                    deadline_dt = last_dt + timedelta(days=7)
+                    deadline_date = last_date + timedelta(days=7)
 
-                if now > deadline_dt:
-                    delta_scad = now - deadline_dt
-                    txt_scad = HaccpService.format_time_elapsed(delta_scad)
+                is_due, _, overdue_txt = _eval_daily_deadline(deadline_date, today, feminine=True)
+                if is_due:
                     alerts.append({
                         "id": f"alert-cleaning-{tipo_p}-overdue",
                         "tipo": tab_target,
@@ -1995,13 +1982,13 @@ def get_haccp_alerts(
                         "titolo": label_p,
                         "nome_attrezzatura": label_p,
                         "is_first_time": False,
-                        "ultima_registrazione": last_dt_str,
-                        "scadenza": deadline_dt.strftime("%Y-%m-%d %H:%M"),
-                        "overdue_text": f"Scaduta da {txt_scad}",
-                        "messaggio": f"{label_p}: scaduta da {txt_scad} (Ultima: {last_dt.strftime('%d/%m/%Y %H:%M')})"
+                        "ultima_registrazione": p_row["data_esecuzione"],
+                        "scadenza": deadline_date.strftime("%Y-%m-%d"),
+                        "overdue_text": overdue_txt,
+                        "messaggio": f"{label_p}: {overdue_txt.lower()} (Ultima: {last_date.strftime('%d/%m/%Y')})"
                     })
 
-    # 5. Monitoraggio Infestanti (scaduto dopo 1 mese di calendario)
+    # 5. Monitoraggio Infestanti (1 mese di calendario, controllo su data)
     if user_has_permission(user, sede_id, "haccp.pests.view") or user_has_permission(user, sede_id, "haccp.pests.record"):
         cursor.execute("""
             SELECT data_controllo, ora_controllo, prossima_scadenza, has_presenze
@@ -2025,16 +2012,10 @@ def get_haccp_alerts(
                 "messaggio": "Monitoraggio infestanti: Prima registrazione da effettuare"
             })
         else:
-            last_dt_str = f"{pest_row['data_controllo']} {pest_row['ora_controllo'] or '00:00'}"
-            try:
-                last_dt = datetime.strptime(last_dt_str, "%Y-%m-%d %H:%M")
-            except ValueError:
-                last_dt = datetime.strptime(last_dt_str[:16], "%Y-%m-%d %H:%M")
-
-            deadline_dt = HaccpService.add_calendar_month(last_dt)
-            if now > deadline_dt:
-                delta_scad = now - deadline_dt
-                txt_scad = HaccpService.format_time_elapsed(delta_scad)
+            last_date = _parse_date_only(pest_row["data_controllo"])
+            deadline_date = HaccpService.add_calendar_month(last_date)
+            is_due, _, overdue_txt = _eval_daily_deadline(deadline_date, today, feminine=False)
+            if is_due:
                 alerts.append({
                     "id": "alert-pests-overdue",
                     "tipo": "pests",
@@ -2042,13 +2023,13 @@ def get_haccp_alerts(
                     "titolo": "Monitoraggio infestanti",
                     "nome_attrezzatura": "Monitoraggio infestanti",
                     "is_first_time": False,
-                    "ultima_registrazione": last_dt_str,
-                    "scadenza": deadline_dt.strftime("%Y-%m-%d %H:%M"),
-                    "overdue_text": f"Scaduto da {txt_scad}",
-                    "messaggio": f"Monitoraggio infestanti: scaduto da {txt_scad} (Ultimo: {last_dt.strftime('%d/%m/%Y %H:%M')})"
+                    "ultima_registrazione": pest_row["data_controllo"],
+                    "scadenza": deadline_date.strftime("%Y-%m-%d"),
+                    "overdue_text": overdue_txt,
+                    "messaggio": f"Monitoraggio infestanti: {overdue_txt.lower()} (Ultimo: {last_date.strftime('%d/%m/%Y')})"
                 })
 
-    # 6. Pulizia Mobili & Piani di Lavoro CUCINA (scaduto dopo più di 7 giorni, per ogni mobile attivo cucina)
+    # 6. Pulizia Mobili & Piani di Lavoro CUCINA (cadenza 7 giorni, controllo su data)
     if user_has_permission(user, sede_id, "haccp.furniture.view") or user_has_permission(user, sede_id, "haccp.furniture.record"):
         cursor.execute("SELECT id, codice, nome FROM haccp_mobili WHERE sede_id = ? AND is_active = 1 AND COALESCE(area, 'cucina') = 'cucina'", (sede_id,))
         for mb in cursor.fetchall():
@@ -2076,16 +2057,10 @@ def get_haccp_alerts(
                     "messaggio": f"Mobile '{mb['codice']} - {mb['nome']}': Prima registrazione pulizia da effettuare"
                 })
             else:
-                last_dt_str = f"{p_row['data_pulizia']} {p_row['ora_pulizia'] or '00:00'}"
-                try:
-                    last_dt = datetime.strptime(last_dt_str, "%Y-%m-%d %H:%M")
-                except ValueError:
-                    last_dt = datetime.strptime(last_dt_str[:16], "%Y-%m-%d %H:%M")
-                
-                deadline = last_dt + timedelta(days=7)
-                if now > deadline:
-                    delta_scad = now - deadline
-                    txt_scad = HaccpService.format_time_elapsed(delta_scad)
+                last_date = _parse_date_only(p_row["data_pulizia"])
+                deadline_date = last_date + timedelta(days=7)
+                is_due, _, overdue_txt = _eval_daily_deadline(deadline_date, today, feminine=True)
+                if is_due:
                     alerts.append({
                         "id": f"alert-furniture-{mb['id']}-overdue",
                         "tipo": "furniture",
@@ -2095,13 +2070,13 @@ def get_haccp_alerts(
                         "target_id": mb["id"],
                         "nome_attrezzatura": f"{mb['codice']} - {mb['nome']}",
                         "is_first_time": False,
-                        "ultima_registrazione": last_dt_str,
-                        "scadenza": deadline.strftime("%Y-%m-%d %H:%M"),
-                        "overdue_text": f"Scaduta da {txt_scad}",
-                        "messaggio": f"Mobile '{mb['codice']} - {mb['nome']}': pulizia scaduta da {txt_scad} (Ultima: {last_dt.strftime('%d/%m/%Y')})"
+                        "ultima_registrazione": p_row["data_pulizia"],
+                        "scadenza": deadline_date.strftime("%Y-%m-%d"),
+                        "overdue_text": overdue_txt,
+                        "messaggio": f"Mobile '{mb['codice']} - {mb['nome']}': pulizia {overdue_txt.lower()} (Ultima: {last_date.strftime('%d/%m/%Y')})"
                     })
 
-    # 7. Prodotti con Avviso Scadenza Attivo (scadenza oggi o scaduti)
+    # 7. Prodotti con Avviso Scadenza Attivo (controllo su data di scadenza)
     if user_has_permission(user, sede_id, "haccp.labels.view") or user_has_permission(user, sede_id, "haccp.labels.create"):
         cursor.execute("""
             SELECT id, lotto_interno, prodotto, preparato_da, data_scadenza, numero_pezzi
@@ -2110,23 +2085,17 @@ def get_haccp_alerts(
             ORDER BY data_scadenza ASC
         """, (sede_id,))
         for lot_row in cursor.fetchall():
-            scad_str = (lot_row["data_scadenza"] or "").replace("T", " ")
             try:
-                if len(scad_str) >= 16:
-                    dt_scad = datetime.strptime(scad_str[:16], "%Y-%m-%d %H:%M")
-                else:
-                    dt_scad = datetime.strptime(scad_str[:10], "%Y-%m-%d")
+                scad_date = _parse_date_only(lot_row["data_scadenza"])
             except Exception:
                 continue
 
-            scad_date = dt_scad.date()
-            if scad_date == today or now > dt_scad:
-                if now > dt_scad:
-                    delta = now - dt_scad
-                    txt_scad = HaccpService.format_time_elapsed(delta)
-                    msg = f"Lotto '{lot_row['lotto_interno']}' ({lot_row['prodotto']}): SCADUTO da {txt_scad}!"
+            is_due, days_late, overdue_txt = _eval_daily_deadline(scad_date, today, feminine=False)
+            if is_due:
+                if days_late > 0:
+                    msg = f"Lotto '{lot_row['lotto_interno']}' ({lot_row['prodotto']}): {overdue_txt.upper()}!"
                 else:
-                    msg = f"Lotto '{lot_row['lotto_interno']}' ({lot_row['prodotto']}): SCADE OGGI alle {dt_scad.strftime('%H:%M')}!"
+                    msg = f"Lotto '{lot_row['lotto_interno']}' ({lot_row['prodotto']}): SCADE OGGI!"
 
                 alerts.append({
                     "id": f"alert-label-lot-{lot_row['id']}",
@@ -2138,12 +2107,12 @@ def get_haccp_alerts(
                     "nome_attrezzatura": f"{lot_row['lotto_interno']} - {lot_row['prodotto']}",
                     "is_first_time": False,
                     "ultima_registrazione": None,
-                    "scadenza": dt_scad.strftime("%Y-%m-%d %H:%M"),
-                    "overdue_text": "Scade oggi / Scaduto",
+                    "scadenza": scad_date.strftime("%Y-%m-%d"),
+                    "overdue_text": overdue_txt,
                     "messaggio": msg
                 })
 
-    # 8. HACCP BAR - Pulizie Settimanali del Bar (7 attività, scadenza ogni 7 giorni)
+    # 8. HACCP BAR - Pulizie Settimanali del Bar (7 attività, cadenza 7 giorni su data)
     if user_has_permission(user, sede_id, "haccp.bar.cleaning.view") or user_has_permission(user, sede_id, "haccp.bar.cleaning.record"):
         for cfg in BAR_CLEANING_ITEMS:
             cursor.execute("""
@@ -2170,15 +2139,10 @@ def get_haccp_alerts(
                     "messaggio": f"Bar '{cfg['nome']}': Prima registrazione pulizia da effettuare"
                 })
             else:
-                last_dt_str = f"{b_row['data_esecuzione']} {b_row['ora_esecuzione'] or '00:00'}"
-                try:
-                    last_dt = datetime.strptime(last_dt_str, "%Y-%m-%d %H:%M")
-                except ValueError:
-                    last_dt = datetime.strptime(last_dt_str[:16], "%Y-%m-%d %H:%M")
-                deadline = last_dt + timedelta(days=7)
-                if now > deadline:
-                    delta_scad = now - deadline
-                    txt_scad = HaccpService.format_time_elapsed(delta_scad)
+                last_date = _parse_date_only(b_row["data_esecuzione"])
+                deadline_date = last_date + timedelta(days=7)
+                is_due, _, overdue_txt = _eval_daily_deadline(deadline_date, today, feminine=True)
+                if is_due:
                     alerts.append({
                         "id": f"alert-bar-clean-{cfg['key']}-overdue",
                         "tipo": "bar_cleaning",
@@ -2188,13 +2152,13 @@ def get_haccp_alerts(
                         "target_id": cfg["key"],
                         "nome_attrezzatura": f"Bar – {cfg['nome']}",
                         "is_first_time": False,
-                        "ultima_registrazione": last_dt_str,
-                        "scadenza": deadline.strftime("%Y-%m-%d %H:%M"),
-                        "overdue_text": f"Scaduta da {txt_scad}",
-                        "messaggio": f"Bar '{cfg['nome']}': pulizia scaduta da {txt_scad} (Ultima: {last_dt.strftime('%d/%m/%Y')})"
+                        "ultima_registrazione": b_row["data_esecuzione"],
+                        "scadenza": deadline_date.strftime("%Y-%m-%d"),
+                        "overdue_text": overdue_txt,
+                        "messaggio": f"Bar '{cfg['nome']}': pulizia {overdue_txt.lower()} (Ultima: {last_date.strftime('%d/%m/%Y')})"
                     })
 
-    # 9. HACCP BAR - Pulizia Mobili Bar (scaduto dopo più di 7 giorni, per ogni mobile bar attivo)
+    # 9. HACCP BAR - Pulizia Mobili Bar (cadenza 7 giorni su data)
     if user_has_permission(user, sede_id, "haccp.bar.furniture.view") or user_has_permission(user, sede_id, "haccp.bar.furniture.record"):
         cursor.execute("SELECT id, codice, nome FROM haccp_mobili WHERE sede_id = ? AND is_active = 1 AND area = 'bar'", (sede_id,))
         for mb in cursor.fetchall():
@@ -2222,15 +2186,10 @@ def get_haccp_alerts(
                     "messaggio": f"Mobile Bar '{mb['codice']} - {mb['nome']}': Prima registrazione pulizia da effettuare"
                 })
             else:
-                last_dt_str = f"{p_row['data_pulizia']} {p_row['ora_pulizia'] or '00:00'}"
-                try:
-                    last_dt = datetime.strptime(last_dt_str, "%Y-%m-%d %H:%M")
-                except ValueError:
-                    last_dt = datetime.strptime(last_dt_str[:16], "%Y-%m-%d %H:%M")
-                deadline = last_dt + timedelta(days=7)
-                if now > deadline:
-                    delta_scad = now - deadline
-                    txt_scad = HaccpService.format_time_elapsed(delta_scad)
+                last_date = _parse_date_only(p_row["data_pulizia"])
+                deadline_date = last_date + timedelta(days=7)
+                is_due, _, overdue_txt = _eval_daily_deadline(deadline_date, today, feminine=True)
+                if is_due:
                     alerts.append({
                         "id": f"alert-bar-furniture-{mb['id']}-overdue",
                         "tipo": "bar_furniture",
@@ -2240,13 +2199,13 @@ def get_haccp_alerts(
                         "target_id": mb["id"],
                         "nome_attrezzatura": f"Bar {mb['codice']} - {mb['nome']}",
                         "is_first_time": False,
-                        "ultima_registrazione": last_dt_str,
-                        "scadenza": deadline.strftime("%Y-%m-%d %H:%M"),
-                        "overdue_text": f"Scaduta da {txt_scad}",
-                        "messaggio": f"Mobile Bar '{mb['codice']} - {mb['nome']}': pulizia scaduta da {txt_scad} (Ultima: {last_dt.strftime('%d/%m/%Y')})"
+                        "ultima_registrazione": p_row["data_pulizia"],
+                        "scadenza": deadline_date.strftime("%Y-%m-%d"),
+                        "overdue_text": overdue_txt,
+                        "messaggio": f"Mobile Bar '{mb['codice']} - {mb['nome']}': pulizia {overdue_txt.lower()} (Ultima: {last_date.strftime('%d/%m/%Y')})"
                     })
 
-    # 10. HACCP BAR - Controllo Temperature Frigoriferi Bar (scaduto dopo più di 24 ore)
+    # 10. HACCP BAR - Controllo Temperature Frigoriferi Bar (controllo giornaliero su data, senza orario)
     if user_has_permission(user, sede_id, "haccp.bar.temp.view") or user_has_permission(user, sede_id, "haccp.bar.temp.record"):
         cursor.execute("SELECT id, nome FROM haccp_frigoriferi WHERE sede_id = ? AND is_active = 1 AND area = 'bar'", (sede_id,))
         for fr in cursor.fetchall():
@@ -2274,16 +2233,10 @@ def get_haccp_alerts(
                     "messaggio": f"Frigorifero Bar '{fr['nome']}': Prima registrazione da effettuare"
                 })
             else:
-                last_dt_str = f"{t_row['data_controllo']} {t_row['ora_controllo']}"
-                try:
-                    last_dt = datetime.strptime(last_dt_str, "%Y-%m-%d %H:%M")
-                except ValueError:
-                    last_dt = datetime.strptime(last_dt_str[:16], "%Y-%m-%d %H:%M")
-
-                deadline = last_dt + timedelta(hours=24)
-                if now > deadline:
-                    delta_scad = now - deadline
-                    txt_scad = HaccpService.format_time_elapsed(delta_scad)
+                last_date = _parse_date_only(t_row["data_controllo"])
+                deadline_date = last_date + timedelta(days=1)
+                is_due, _, overdue_txt = _eval_daily_deadline(deadline_date, today, feminine=False)
+                if is_due:
                     alerts.append({
                         "id": f"alert-bar-fridge-{fr['id']}-overdue",
                         "tipo": "bar_temp",
@@ -2293,10 +2246,10 @@ def get_haccp_alerts(
                         "target_id": fr["id"],
                         "nome_attrezzatura": f"Bar – {fr['nome']}",
                         "is_first_time": False,
-                        "ultima_registrazione": last_dt_str,
-                        "scadenza": deadline.strftime("%Y-%m-%d %H:%M"),
-                        "overdue_text": f"Scaduto da {txt_scad}",
-                        "messaggio": f"Frigorifero Bar '{fr['nome']}': controllo temperatura scaduto da {txt_scad} (Ultimo: {last_dt.strftime('%d/%m %H:%M')})"
+                        "ultima_registrazione": t_row["data_controllo"],
+                        "scadenza": deadline_date.strftime("%Y-%m-%d"),
+                        "overdue_text": overdue_txt,
+                        "messaggio": f"Frigorifero Bar '{fr['nome']}': {overdue_txt.lower()} (Ultimo: {last_date.strftime('%d/%m/%Y')})"
                     })
 
     # Assicura che ogni alert abbia il campo 'area' ('cucina' di default)
@@ -2353,13 +2306,13 @@ def admin_reset_alerts(
         sedi_ids = [r["id"] for r in cursor.fetchall()]
 
     for s_id in sedi_ids:
-        # 1. Pulizia Cappa
+        # 1. Pulizia Cappa (nessuna nota automatica)
         year, week, mon_str, sun_str = HaccpService.get_current_iso_week(now.date())
         cursor.execute("""
             INSERT INTO haccp_pulizia_cappa (
                 sede_id, anno, settimana_numero, data_inizio_settimana,
                 data_fine_settimana, data_pulizia, ora_pulizia, operatore, note
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'Reset rapido controlli eseguito da Amministratore')
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL)
         """, (s_id, year, week, mon_str, sun_str, today_str, now_time_str, operatore_str))
 
         # 2. Controllo Frigoriferi (tutti i frigoriferi attivi per questa sede)
@@ -2382,7 +2335,7 @@ def admin_reset_alerts(
                 VALUES (?, ?, ?, ?, ?, ?, 'CONFORME', NULL)
             """, (s_id, fr_dict["id"], today_str, now_time_str, t_val, operatore_str))
 
-        # 3. Cambio Olio Friggitrici (tutte le friggitrici attive per questa sede)
+        # 3. Cambio Olio Friggitrici (nessuna nota automatica)
         cursor.execute("""
             SELECT id, nome
             FROM haccp_friggitrici
@@ -2392,10 +2345,10 @@ def admin_reset_alerts(
         for fg in fryers:
             cursor.execute("""
                 INSERT INTO haccp_cambio_olio (sede_id, friggitrice_id, data_cambio, ora_cambio, operatore, note)
-                VALUES (?, ?, ?, ?, ?, 'Reset rapido controlli eseguito da Amministratore')
+                VALUES (?, ?, ?, ?, ?, NULL)
             """, (s_id, fg["id"], today_str, now_time_str, operatore_str))
 
-        # 4. Pulizie Generali Cucina (muri, vetri, magazzino, dispensa) + Pulizie Settimanali Bar (7 voci)
+        # 4. Pulizie Generali Cucina (muri, vetri, magazzino, dispensa) + Pulizie Settimanali Bar (7 voci) - nessuna nota automatica
         all_clean_types = ["muri", "vetri", "magazzino", "dispensa"] + [item["key"] for item in BAR_CLEANING_ITEMS]
         for tipo_p in all_clean_types:
             if tipo_p in ("muri", "vetri"):
@@ -2404,10 +2357,10 @@ def admin_reset_alerts(
                 next_scad = (now + timedelta(days=7)).date().isoformat()
             cursor.execute("""
                 INSERT INTO haccp_pulizie (sede_id, tipo_pulizia, data_esecuzione, ora_esecuzione, operatore, note, prossima_scadenza)
-                VALUES (?, ?, ?, ?, ?, 'Reset rapido controlli eseguito da Amministratore', ?)
+                VALUES (?, ?, ?, ?, ?, NULL, ?)
             """, (s_id, tipo_p, today_str, now_time_str, operatore_str, next_scad))
 
-        # 5. Monitoraggio Infestanti
+        # 5. Monitoraggio Infestanti (nessuna nota automatica)
         voci_standard = [
             {"id": 1, "nome": "Stato visivo locali e pertinenze", "esito": "CONFORME"},
             {"id": 2, "nome": "Presenza roditori (escrementi, tracce)", "esito": "ASSENTE"},
@@ -2421,10 +2374,10 @@ def admin_reset_alerts(
         prossima_scad_pests = HaccpService.add_calendar_month(now).date().isoformat()
         cursor.execute("""
             INSERT INTO haccp_infestanti (sede_id, data_controllo, ora_controllo, operatore, has_presenze, risposte_json, note_generali, prossima_scadenza)
-            VALUES (?, ?, ?, ?, 0, ?, 'Reset rapido controlli eseguito da Amministratore - Regolare', ?)
+            VALUES (?, ?, ?, ?, 0, ?, NULL, ?)
         """, (s_id, today_str, now_time_str, operatore_str, json.dumps(voci_standard), prossima_scad_pests))
 
-        # 6. Pulizia Mobili & Piani di Lavoro (tutti i mobili attivi per questa sede)
+        # 6. Pulizia Mobili & Piani di Lavoro (tutti i mobili attivi per questa sede - nessuna nota automatica)
         cursor.execute("""
             SELECT id, codice, nome
             FROM haccp_mobili
@@ -2433,7 +2386,7 @@ def admin_reset_alerts(
         for mb in cursor.fetchall():
             cursor.execute("""
                 INSERT INTO haccp_pulizia_mobili (sede_id, mobile_id, data_pulizia, ora_pulizia, operatore, note)
-                VALUES (?, ?, ?, ?, ?, 'Reset rapido controlli eseguito da Amministratore')
+                VALUES (?, ?, ?, ?, ?, NULL)
             """, (s_id, mb["id"], today_str, now_time_str, operatore_str))
 
         # 7. Reset avvisi scadenza etichette (segna lotti scaduti o in scadenza come CONSUMATO)
