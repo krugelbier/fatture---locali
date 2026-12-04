@@ -20,6 +20,7 @@ ALL_PERMISSIONS = [
     # HACCP Cucina - Temperature
     ("haccp.temp.view", "HACCP Cucina – Temperature", "Consultare lo storico"),
     ("haccp.temp.record", "HACCP Cucina – Temperature", "Registrare i controlli"),
+    ("haccp.temp.bulk_record", "HACCP Cucina – Temperature", "Registrazione cumulativa rapida di tutti i frigoriferi cucina"),
     ("haccp.temp.manage", "HACCP Cucina – Temperature", "Gestire e rinominare i frigoriferi"),
     # HACCP Cucina - Cambio olio
     ("haccp.oil.view", "HACCP Cucina – Cambio olio", "Consultare lo storico"),
@@ -58,6 +59,7 @@ ALL_PERMISSIONS = [
     # HACCP Bar - Temperature Frigoriferi Bar
     ("haccp.bar.temp.view", "HACCP Bar – Temperature Frigo Bar", "Consultare lo storico temperature bar"),
     ("haccp.bar.temp.record", "HACCP Bar – Temperature Frigo Bar", "Registrare i controlli temperature bar"),
+    ("haccp.bar.temp.bulk_record", "HACCP Bar – Temperature Frigo Bar", "Registrazione cumulativa rapida di tutti i frigoriferi bar"),
     ("haccp.bar.temp.manage", "HACCP Bar – Temperature Frigo Bar", "Gestire e configurare i frigoriferi bar"),
 ]
 

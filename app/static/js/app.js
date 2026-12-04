@@ -591,7 +591,9 @@ function navigateToChooseSection() {
 
   const hasHaccp = currentUser.is_admin || userHasAnyPermission([
     ...KITCHEN_HACCP_PERMS,
-    ...BAR_HACCP_PERMS
+    ...BAR_HACCP_PERMS,
+    'haccp.temp.bulk_record',
+    'haccp.bar.temp.bulk_record'
   ], activeVenueId);
 
   if (cardInvoices) {
@@ -734,8 +736,8 @@ function backToHaccpMacroHub() {
 }
 
 function updateHaccpMacroHubPermissions() {
-  const canCucina = !currentUser || currentUser.is_admin || userHasAnyPermission(KITCHEN_HACCP_PERMS);
-  const canBar = !currentUser || currentUser.is_admin || userHasAnyPermission(BAR_HACCP_PERMS);
+  const canCucina = !currentUser || currentUser.is_admin || userHasAnyPermission([...KITCHEN_HACCP_PERMS, 'haccp.temp.bulk_record']);
+  const canBar = !currentUser || currentUser.is_admin || userHasAnyPermission([...BAR_HACCP_PERMS, 'haccp.bar.temp.bulk_record']);
 
   const cardCucina = document.getElementById('haccp-macro-card-cucina');
   const cardBar = document.getElementById('haccp-macro-card-bar');
@@ -792,7 +794,7 @@ function backToHaccpBarHub() {
 function updateHaccpHubCardPermissions() {
   const permMap = {
     'haccp-card-labels': ['haccp.labels.view', 'haccp.labels.create', 'haccp.labels.print'],
-    'haccp-card-temp': ['haccp.temp.view', 'haccp.temp.record', 'haccp.temp.manage'],
+    'haccp-card-temp': ['haccp.temp.view', 'haccp.temp.record', 'haccp.temp.bulk_record', 'haccp.temp.manage'],
     'haccp-card-oil': ['haccp.oil.view', 'haccp.oil.record', 'haccp.oil.manage'],
     'haccp-card-hood': ['haccp.hood.view', 'haccp.hood.record'],
     'haccp-card-cleaning_walls': ['haccp.cleaning.walls.view', 'haccp.cleaning.walls.record'],
@@ -814,7 +816,7 @@ function updateHaccpHubCardPermissions() {
 
 function updateHaccpBarHubCardPermissions() {
   const permMap = {
-    'haccp-card-bar_temp': ['haccp.bar.temp.view', 'haccp.bar.temp.record', 'haccp.bar.temp.manage'],
+    'haccp-card-bar_temp': ['haccp.bar.temp.view', 'haccp.bar.temp.record', 'haccp.bar.temp.bulk_record', 'haccp.bar.temp.manage'],
     'haccp-card-bar_cleaning': ['haccp.bar.cleaning.view', 'haccp.bar.cleaning.record', 'haccp.bar.cleaning.manage'],
     'haccp-card-bar_furniture': ['haccp.bar.furniture.view', 'haccp.bar.furniture.record', 'haccp.bar.furniture.manage'],
   };
@@ -1661,6 +1663,7 @@ function _tempAreaCfg(area) {
       area: 'bar',
       permPrefix: 'haccp.bar.temp',
       btnAddId: 'btn-add-bar-fridge',
+      btnBulkRecordId: 'btn-bulk-record-temp-bar',
       cardsContainerId: 'bar-fridges-cards-container',
       recordCardId: 'card-record-bar-temp',
       selectId: 'bar-temp-select-fridge',
@@ -1678,6 +1681,7 @@ function _tempAreaCfg(area) {
     area: 'cucina',
     permPrefix: 'haccp.temp',
     btnAddId: 'btn-add-fridge',
+    btnBulkRecordId: 'btn-bulk-record-temp-cucina',
     cardsContainerId: 'fridges-cards-container',
     recordCardId: 'card-record-temp',
     selectId: 'temp-select-fridge',
@@ -1707,6 +1711,13 @@ async function loadHaccpTemperature(area = 'cucina') {
     if (btnAdd) {
       if (userHasPermission(`${cfg.permPrefix}.manage`)) btnAdd.classList.remove('hidden');
       else btnAdd.classList.add('hidden');
+    }
+
+    // Mostra bottone registrazione cumulativa SOLO agli utenti autorizzati per questa area (o admin)
+    const btnBulk = document.getElementById(cfg.btnBulkRecordId);
+    if (btnBulk) {
+      if (userHasPermission(`${cfg.permPrefix}.bulk_record`)) btnBulk.classList.remove('hidden');
+      else btnBulk.classList.add('hidden');
     }
 
     const recordCard = document.getElementById(cfg.recordCardId);
@@ -1932,6 +1943,70 @@ async function renderAndPrintFridgeLabels(items, areaTag = 'HACCP', forceBrowser
   setTimeout(() => {
     wrapper.classList.add('hidden');
   }, 1000);
+}
+
+async function handleBulkRecordTemperatures(area = 'cucina') {
+  const cfg = _tempAreaCfg(area);
+  if (!userHasPermission(`${cfg.permPrefix}.bulk_record`)) {
+    showToast('Non hai il permesso per la registrazione cumulativa delle temperature di questa area.', 'error');
+    return;
+  }
+
+  const list = cachedFridgesByArea[cfg.area] || [];
+  if (list.length === 0) {
+    showToast('Nessun frigorifero attivo da registrare in questa area.', 'info');
+    return;
+  }
+
+  const areaLabel = cfg.area === 'bar' ? 'Bar' : 'Cucina';
+  const venueName = activeVenueId === 1 ? 'Krügel – Lavis' : 'Cafè L’Incontro – Pergine';
+  const opInput = document.getElementById(cfg.opInputId);
+  const operatore = (opInput && opInput.value.trim())
+    ? opInput.value.trim()
+    : (currentUser?.full_name || currentUser?.username || 'Operatore');
+
+  const ok = confirm(
+    `Vuoi registrare cumulativamente TUTTI i ${list.length} frigoriferi ${areaLabel} di ${venueName} come CONFORMI alla temperatura di controllo impostata?\n\nOperatore: ${operatore}\n\nVerranno azzerati gli avvisi di scadenza temperature ${areaLabel}.`
+  );
+  if (!ok) return;
+
+  const btn = document.getElementById(cfg.btnBulkRecordId);
+  const origHtml = btn ? btn.innerHTML : '';
+  if (btn) {
+    btn.disabled = true;
+    btn.innerHTML = `<i data-lucide="loader-2" class="w-4 h-4 animate-spin"></i><span>Registrazione...</span>`;
+    if (typeof lucide !== 'undefined' && lucide.createIcons) lucide.createIcons();
+  }
+
+  try {
+    const res = await authFetch('/api/haccp/temperature/bulk-record', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        sede_id: activeVenueId,
+        area: cfg.area,
+        operatore: operatore
+      })
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      throw new Error(err.detail || 'Errore nella registrazione cumulativa delle temperature.');
+    }
+    const data = await res.json();
+    showToast(data.message || `Registrate tutte le temperature frigoriferi ${areaLabel}!`, 'success');
+
+    await loadHaccpTemperature(cfg.area);
+    await loadHaccpAlerts();
+  } catch (err) {
+    console.error('Errore registrazione cumulativa temperature:', err);
+    showToast(err.message || 'Errore registrazione cumulativa.', 'error');
+  } finally {
+    if (btn) {
+      btn.disabled = false;
+      btn.innerHTML = origHtml;
+      if (typeof lucide !== 'undefined' && lucide.createIcons) lucide.createIcons();
+    }
+  }
 }
 
 function openRenameFridgeModal(fridgeId, currentName, currentTarget, area = 'cucina') {

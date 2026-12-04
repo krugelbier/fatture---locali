@@ -1511,6 +1511,10 @@
               <p class="text-xs text-slate-500">Registrazione giornaliera conforme HACCP con verifica limiti</p>
             </div>
             <div class="flex flex-wrap items-center gap-2">
+              <button type="button" id="btn-bulk-record-temp-cucina" onclick="handleBulkRecordTemperatures('cucina')" class="hidden px-3.5 py-2 rounded-xl text-xs font-black text-white bg-emerald-600 hover:bg-emerald-700 active:scale-95 transition-all flex items-center space-x-1.5 cursor-pointer shadow-sm" title="Registra cumulativamente tutti i frigoriferi Cucina come conformi">
+                <i data-lucide="zap" class="w-4 h-4 text-amber-300"></i>
+                <span>Registra Tutti i Frigo Cucina</span>
+              </button>
               <button type="button" onclick="connectClabelBluetooth()" class="clabel-btn-connect px-3 py-2 rounded-xl text-xs font-black btn-brand-gold flex items-center space-x-1.5 cursor-pointer active:scale-95 transition-all">
                 <i data-lucide="bluetooth" class="w-3.5 h-3.5"></i>
                 <span>Collega CT221D</span>
@@ -2594,6 +2598,10 @@
               <p class="text-xs text-slate-500">Registrazione giornaliera conforme HACCP per i frigoriferi del Bar (+4°C positivi / -18°C freezer)</p>
             </div>
             <div class="flex flex-wrap items-center gap-2">
+              <button type="button" id="btn-bulk-record-temp-bar" onclick="handleBulkRecordTemperatures('bar')" class="hidden px-3.5 py-2 rounded-xl text-xs font-black text-white bg-emerald-600 hover:bg-emerald-700 active:scale-95 transition-all flex items-center space-x-1.5 cursor-pointer shadow-sm" title="Registra cumulativamente tutti i frigoriferi Bar come conformi">
+                <i data-lucide="zap" class="w-4 h-4 text-amber-300"></i>
+                <span>Registra Tutti i Frigo Bar</span>
+              </button>
               <button type="button" onclick="connectClabelBluetooth()" class="clabel-btn-connect px-3 py-2 rounded-xl text-xs font-black btn-brand-gold flex items-center space-x-1.5 cursor-pointer active:scale-95 transition-all">
                 <i data-lucide="bluetooth" class="w-3.5 h-3.5"></i>
                 <span>Collega CT221D</span>
@@ -4089,6 +4097,6 @@
 
   <!-- Scripts (con parametro versione per forzare il refresh della cache browser) -->
   <script src="/static/js/clabel_printer.js?v=20261204_clabel_ct221d_v5"></script>
-  <script src="/static/js/app.js?v=20261204_clabel_ct221d_v29"></script>
+  <script src="/static/js/app.js?v=20261204_bulk_temp_perm_v30"></script>
 </body>
 </html>

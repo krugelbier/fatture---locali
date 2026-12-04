@@ -9,7 +9,7 @@ from typing import List, Optional, Dict, Any
 from datetime import datetime, date, timedelta
 from app.database import get_db
 from app.routes.auth import get_current_user
-from app.services.auth_service import user_has_permission
+from app.services.auth_service import user_has_permission, get_italy_now
 from app.services.haccp_service import HaccpService
 from app.services.haccp_pdf_service import build_haccp_section_pdf, _fmt_date, _fmt_datetime
 
@@ -521,7 +521,12 @@ def list_fridges(
     user: dict = Depends(get_current_user)
 ):
     norm_area = _normalize_temp_area(area)
-    if not (user_has_permission(user, sede_id, _temp_perm(norm_area, "view")) or user_has_permission(user, sede_id, _temp_perm(norm_area, "record"))):
+    if not (
+        user_has_permission(user, sede_id, _temp_perm(norm_area, "view"))
+        or user_has_permission(user, sede_id, _temp_perm(norm_area, "record"))
+        or user_has_permission(user, sede_id, _temp_perm(norm_area, "bulk_record"))
+        or user_has_permission(user, sede_id, _temp_perm(norm_area, "manage"))
+    ):
         raise HTTPException(status_code=403, detail=f"Permesso non accordato per visualizzare i frigoriferi ({norm_area}).")
 
     conn = get_db()
@@ -709,6 +714,73 @@ def record_temperature(req: TempRecordCreate, user: dict = Depends(get_current_u
         "message": "Registrazione controllo temperatura memorizzata correttamente."
     }
 
+class BulkTemperatureRecordRequest(BaseModel):
+    sede_id: int
+    area: Optional[str] = "cucina"  # 'cucina' | 'bar'
+    operatore: Optional[str] = None
+
+
+@router.post("/temperature/bulk-record")
+def bulk_record_temperatures(req: BulkTemperatureRecordRequest, user: dict = Depends(get_current_user)):
+    """
+    Registrazione cumulativa rapida di tutte le temperature frigoriferi attivi
+    per una specifica area ('cucina' o 'bar') della sede selezionata.
+    Disponibile solo agli utenti con permesso dedicato:
+    - Cucina: haccp.temp.bulk_record
+    - Bar:    haccp.bar.temp.bulk_record
+    """
+    norm_area = _normalize_temp_area(req.area)
+    verify_sede_permission(user, req.sede_id, _temp_perm(norm_area, "bulk_record"))
+
+    conn = get_db()
+    cursor = conn.cursor()
+    cursor.execute("""
+        SELECT id, nome, temperatura_target, temperatura_min, temperatura_max
+        FROM haccp_frigoriferi
+        WHERE sede_id = ? AND is_active = 1 AND COALESCE(area, 'cucina') = ?
+        ORDER BY ordine ASC, id ASC
+    """, (req.sede_id, norm_area))
+    frigos = cursor.fetchall()
+    if not frigos:
+        conn.close()
+        raise HTTPException(status_code=400, detail=f"Nessun frigorifero attivo configurato per l'area {norm_area}.")
+
+    now_it = get_italy_now()
+    today_str = now_it.strftime("%Y-%m-%d")
+    now_time_str = now_it.strftime("%H:%M")
+
+    operatore_custom = (req.operatore or "").strip()
+    operatore_str = operatore_custom or user.get("nome_completo") or user.get("full_name") or user.get("username") or "Operatore"
+
+    for fr in frigos:
+        fr_dict = dict(fr)
+        t_target = fr_dict.get("temperatura_target")
+        if t_target is not None:
+            t_val = round(float(t_target), 1)
+        else:
+            t_max = fr_dict.get("temperatura_max")
+            t_val = round(float(t_max), 1) if t_max is not None else 4.0
+
+        cursor.execute("""
+            INSERT INTO haccp_temperature (
+                sede_id, frigorifero_id, data_controllo, ora_controllo,
+                temperatura, operatore, esito, azione_correttiva
+            ) VALUES (?, ?, ?, ?, ?, ?, 'CONFORME', NULL)
+        """, (req.sede_id, fr_dict["id"], today_str, now_time_str, t_val, operatore_str))
+
+    conn.commit()
+    conn.close()
+
+    area_label = "Bar" if norm_area == "bar" else "Cucina"
+    return {
+        "success": True,
+        "area": norm_area,
+        "count": len(frigos),
+        "operatore": operatore_str,
+        "message": f"Registrate tutte le {len(frigos)} temperature frigoriferi {area_label} come conformi ({operatore_str})."
+    }
+
+
 @router.get("/temperature/history")
 def get_temperature_history(
     sede_id: int = Query(...),
@@ -719,7 +791,12 @@ def get_temperature_history(
     user: dict = Depends(get_current_user)
 ):
     norm_area = _normalize_temp_area(area)
-    if not (user_has_permission(user, sede_id, _temp_perm(norm_area, "view")) or user_has_permission(user, sede_id, _temp_perm(norm_area, "record"))):
+    if not (
+        user_has_permission(user, sede_id, _temp_perm(norm_area, "view"))
+        or user_has_permission(user, sede_id, _temp_perm(norm_area, "record"))
+        or user_has_permission(user, sede_id, _temp_perm(norm_area, "bulk_record"))
+        or user_has_permission(user, sede_id, _temp_perm(norm_area, "manage"))
+    ):
         raise HTTPException(status_code=403, detail=f"Permesso non accordato per consultare lo storico temperature ({norm_area}).")
     conn = get_db()
     cursor = conn.cursor()
@@ -1992,7 +2069,11 @@ def get_haccp_alerts(
                 })
 
     # 2. Controllo Frigoriferi CUCINA (controllo giornaliero su data, senza orario)
-    if user_has_permission(user, sede_id, "haccp.temp.view") or user_has_permission(user, sede_id, "haccp.temp.record"):
+    if (
+        user_has_permission(user, sede_id, "haccp.temp.view")
+        or user_has_permission(user, sede_id, "haccp.temp.record")
+        or user_has_permission(user, sede_id, "haccp.temp.bulk_record")
+    ):
         cursor.execute("SELECT id, nome FROM haccp_frigoriferi WHERE sede_id = ? AND is_active = 1 AND COALESCE(area, 'cucina') = 'cucina'", (sede_id,))
         for fr in cursor.fetchall():
             cursor.execute("""
@@ -2355,7 +2436,11 @@ def get_haccp_alerts(
                     })
 
     # 10. HACCP BAR - Controllo Temperature Frigoriferi Bar (controllo giornaliero su data, senza orario)
-    if user_has_permission(user, sede_id, "haccp.bar.temp.view") or user_has_permission(user, sede_id, "haccp.bar.temp.record"):
+    if (
+        user_has_permission(user, sede_id, "haccp.bar.temp.view")
+        or user_has_permission(user, sede_id, "haccp.bar.temp.record")
+        or user_has_permission(user, sede_id, "haccp.bar.temp.bulk_record")
+    ):
         cursor.execute("SELECT id, nome FROM haccp_frigoriferi WHERE sede_id = ? AND is_active = 1 AND area = 'bar'", (sede_id,))
         for fr in cursor.fetchall():
             cursor.execute("""
