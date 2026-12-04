@@ -1510,7 +1510,19 @@
               <h3 class="text-base font-bold text-slate-900">Controllo Temperature Frigoriferi e Celle</h3>
               <p class="text-xs text-slate-500">Registrazione giornaliera conforme HACCP con verifica limiti</p>
             </div>
-            <div class="flex items-center space-x-2">
+            <div class="flex flex-wrap items-center gap-2">
+              <button type="button" onclick="connectClabelBluetooth()" class="clabel-btn-connect px-3 py-2 rounded-xl text-xs font-black btn-brand-gold flex items-center space-x-1.5 cursor-pointer active:scale-95 transition-all">
+                <i data-lucide="bluetooth" class="w-3.5 h-3.5"></i>
+                <span>Collega CT221D</span>
+              </button>
+              <button type="button" onclick="openClabelSettingsModal()" class="px-3 py-2 rounded-xl text-xs font-bold text-slate-700 bg-slate-100 hover:bg-slate-200 border border-slate-300 flex items-center space-x-1 cursor-pointer" title="Impostazioni Clabel CT221D">
+                <i data-lucide="settings" class="w-3.5 h-3.5"></i>
+                <span class="hidden sm:inline">CT221D</span>
+              </button>
+              <button type="button" onclick="printAllFridgeLabels('cucina')" class="px-3.5 py-2 rounded-xl text-xs font-bold text-slate-700 bg-white hover:bg-slate-50 border border-slate-300 transition-colors flex items-center space-x-1.5 cursor-pointer shadow-xs">
+                <i data-lucide="printer" class="w-4 h-4 text-amber-600"></i>
+                <span>Stampa Tutte le Etichette</span>
+              </button>
               <button id="btn-add-fridge" onclick="openNewFridgeModal()" class="px-3.5 py-2 rounded-xl text-xs font-bold text-slate-700 bg-slate-100 hover:bg-slate-200 border border-slate-300 transition-colors hidden flex items-center space-x-1.5 cursor-pointer">
                 <i data-lucide="plus-circle" class="w-4 h-4 text-emerald-600"></i>
                 <span>+ Aggiungi Frigorifero / Freezer</span>
@@ -2581,7 +2593,19 @@
               <h3 class="text-base font-bold text-slate-900">Controllo Temperature Frigoriferi e Freezer Bar</h3>
               <p class="text-xs text-slate-500">Registrazione giornaliera conforme HACCP per i frigoriferi del Bar (+4°C positivi / -18°C freezer)</p>
             </div>
-            <div class="flex items-center space-x-2">
+            <div class="flex flex-wrap items-center gap-2">
+              <button type="button" onclick="connectClabelBluetooth()" class="clabel-btn-connect px-3 py-2 rounded-xl text-xs font-black btn-brand-gold flex items-center space-x-1.5 cursor-pointer active:scale-95 transition-all">
+                <i data-lucide="bluetooth" class="w-3.5 h-3.5"></i>
+                <span>Collega CT221D</span>
+              </button>
+              <button type="button" onclick="openClabelSettingsModal()" class="px-3 py-2 rounded-xl text-xs font-bold text-slate-700 bg-slate-100 hover:bg-slate-200 border border-slate-300 flex items-center space-x-1 cursor-pointer" title="Impostazioni Clabel CT221D">
+                <i data-lucide="settings" class="w-3.5 h-3.5"></i>
+                <span class="hidden sm:inline">CT221D</span>
+              </button>
+              <button type="button" onclick="printAllFridgeLabels('bar')" class="px-3.5 py-2 rounded-xl text-xs font-bold text-slate-700 bg-white hover:bg-slate-50 border border-slate-300 transition-colors flex items-center space-x-1.5 cursor-pointer shadow-xs">
+                <i data-lucide="printer" class="w-4 h-4 text-amber-600"></i>
+                <span>Stampa Tutte le Etichette</span>
+              </button>
               <button id="btn-add-bar-fridge" onclick="openNewFridgeModal('bar')" class="px-3.5 py-2 rounded-xl text-xs font-bold text-slate-700 bg-slate-100 hover:bg-slate-200 border border-slate-300 transition-colors hidden flex items-center space-x-1.5 cursor-pointer">
                 <i data-lucide="plus-circle" class="w-4 h-4 text-emerald-600"></i>
                 <span>+ Aggiungi Frigo / Freezer Bar</span>
@@ -4064,7 +4088,7 @@
   </div>
 
   <!-- Scripts (con parametro versione per forzare il refresh della cache browser) -->
-  <script src="/static/js/clabel_printer.js?v=20261204_clabel_ct221d_v3"></script>
-  <script src="/static/js/app.js?v=20261204_clabel_ct221d_v27"></script>
+  <script src="/static/js/clabel_printer.js?v=20261204_clabel_ct221d_v4"></script>
+  <script src="/static/js/app.js?v=20261204_clabel_ct221d_v28"></script>
 </body>
 </html>

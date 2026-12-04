@@ -1791,9 +1791,13 @@ async function loadHaccpTemperature(area = 'cucina') {
             </div>
             <p class="text-xs text-slate-500 mt-1">${f.ultimo_operatore ? `Operatore: ${escapeHtml(f.ultimo_operatore)}` : 'In attesa di registrazione'}</p>
           </div>
-          <div class="mt-4 pt-3 border-t border-slate-100 flex items-center justify-between gap-2">
-            <button onclick="quickSelectFridgeForTemp(${f.id}, '${cfg.area}')" class="flex-1 py-2 px-3 text-xs font-bold rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 transition-colors cursor-pointer">
+          <div class="mt-4 pt-3 border-t border-slate-100 flex flex-wrap items-center justify-between gap-1.5">
+            <button onclick="quickSelectFridgeForTemp(${f.id}, '${cfg.area}')" class="flex-1 py-2 px-3 text-xs font-bold rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 transition-colors cursor-pointer whitespace-nowrap">
               Registra Lettura &rarr;
+            </button>
+            <button type="button" onclick="printFridgeLabel(${f.id}, '${cfg.area}')" class="py-2 px-2.5 text-xs font-bold rounded-xl border border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-900 transition-colors flex items-center space-x-1 cursor-pointer" title="Stampa etichetta frigorifero (nome e temperatura di controllo)">
+              <i data-lucide="printer" class="w-3.5 h-3.5"></i>
+              <span>Etichetta</span>
             </button>
             ${userHasPermission(`${cfg.permPrefix}.manage`) ? `
             <button onclick="openRenameFridgeModal(${f.id}, '${escapeHtml(f.nome_frigorifero).replace(/'/g, "\\'")}', ${targetVal}, '${cfg.area}')" class="py-2 px-2.5 text-xs font-bold rounded-xl border border-slate-300 text-slate-700 hover:bg-slate-50 transition-colors cursor-pointer" title="Modifica nome e temperatura impostata">
@@ -1820,10 +1824,118 @@ async function loadHaccpTemperature(area = 'cucina') {
     setTempEsito('CONFORME', cfg.area);
     loadTemperatureHistory(cfg.area);
     renderTabSpecificAlerts();
+    if (typeof updateClabelStatusBadges === 'function') updateClabelStatusBadges();
     lucide.createIcons();
   } catch (err) {
     console.error('Errore temperature HACCP:', err);
   }
+}
+
+function printFridgeLabel(fridgeId, area = 'cucina') {
+  const cfg = _tempAreaCfg(area);
+  const list = cachedFridgesByArea[cfg.area] || [];
+  const fridge = list.find(f => Number(f.id) === Number(fridgeId));
+  if (!fridge) {
+    showToast('Frigorifero non trovato.', 'error');
+    return;
+  }
+  const areaTag = cfg.area === 'bar' ? 'HACCP BAR' : 'HACCP CUCINA';
+  renderAndPrintFridgeLabels([fridge], areaTag);
+}
+
+function printAllFridgeLabels(area = 'cucina') {
+  const cfg = _tempAreaCfg(area);
+  const list = cachedFridgesByArea[cfg.area] || [];
+  if (!list || list.length === 0) {
+    showToast('Nessun frigorifero presente da stampare.', 'info');
+    return;
+  }
+  const areaTag = cfg.area === 'bar' ? 'HACCP BAR' : 'HACCP CUCINA';
+  renderAndPrintFridgeLabels(list, areaTag);
+}
+
+async function renderAndPrintFridgeLabels(items, areaTag = 'HACCP', forceBrowserPrint = false) {
+  if (!items || items.length === 0) return;
+
+  const venueName = activeVenueId === 1 ? 'Krügel – Lavis' : 'Cafè L’Incontro – Pergine';
+  const cfg = (typeof getClabelConfig === 'function')
+    ? getClabelConfig()
+    : { widthMm: 50, heightMm: 40, protocol: 'BROWSER' };
+
+  // 1. Stampa diretta Bluetooth su Clabel CT221D (Android Chrome / Web Bluetooth)
+  if (!forceBrowserPrint && cfg.protocol !== 'BROWSER' && typeof isWebBluetoothSupported === 'function' && isWebBluetoothSupported()) {
+    const canvases = items.map(f => renderFridgeLabelToCanvas(f, venueName, areaTag, cfg));
+    await printCanvasesViaClabelBluetooth(canvases, cfg);
+    return;
+  }
+
+  // 2. Fallback stampa di sistema / Browser / Driver USB PC (50x40 mm su sfondo bianco)
+  const wrapper = document.getElementById('printable-label-wrapper');
+  if (!wrapper) return;
+  wrapper.innerHTML = '';
+
+  const wMm = cfg.widthMm || 50;
+  const hMm = cfg.heightMm || 40;
+  _applyDynamicPrintPageSize(wMm, hMm);
+
+  const fmtT = (v) => {
+    const num = Number(v);
+    if (isNaN(num)) return '--°C';
+    const r = Math.abs(num - Math.round(num)) < 0.05 ? num.toFixed(0) : num.toFixed(1);
+    return `${num > 0 ? '+' : ''}${r}°C`;
+  };
+
+  items.forEach(f => {
+    const targetVal = (f.temperatura_target !== undefined && f.temperatura_target !== null)
+      ? Number(f.temperatura_target)
+      : Number(f.temperatura_massima !== undefined ? f.temperatura_massima : 4.0);
+    const rangeTxt = (f.temperatura_minima !== undefined && f.temperatura_massima !== undefined)
+      ? `Range: ${fmtT(f.temperatura_minima)} / ${fmtT(f.temperatura_massima)}`
+      : 'Controllo giornaliero HACCP';
+
+    const div = document.createElement('div');
+    div.className = 'haccp-printable-single-label';
+    div.style.width = `${wMm}mm`;
+    div.style.height = `${hMm}mm`;
+    div.style.border = '1.5px solid #000';
+    div.style.padding = '2mm 2.5mm';
+    div.style.fontFamily = '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif';
+    div.style.boxSizing = 'border-box';
+    div.style.display = 'flex';
+    div.style.flexDirection = 'column';
+    div.style.justifyContent = 'space-between';
+    div.style.background = '#fff';
+    div.style.color = '#000';
+    div.style.pageBreakAfter = 'always';
+    div.style.overflow = 'hidden';
+
+    div.innerHTML = `
+      <div>
+        <div style="font-size: 6.5pt; font-weight: 800; text-transform: uppercase; border-bottom: 1.5px solid #000; padding-bottom: 0.6mm; display: flex; justify-content: space-between; align-items: center;">
+          <span>${escapeHtml(venueName)}</span>
+          <span style="border: 1px solid #000; padding: 0.3mm 1.2mm; font-size: 6pt; font-weight: 900;">${escapeHtml(areaTag)}</span>
+        </div>
+        <div style="font-size: 6pt; font-weight: bold; text-transform: uppercase; margin-top: 1.5mm;">FRIGORIFERO / APPARECCHIO:</div>
+        <div style="font-size: 11pt; font-weight: 900; text-transform: uppercase; line-height: 1.12; margin-top: 0.5mm; word-break: break-word;">
+          ${escapeHtml(f.nome_frigorifero || f.nome || 'FRIGORIFERO')}
+        </div>
+      </div>
+      <div style="border: 1.5px solid #000; background: #fff; color: #000; padding: 1.2mm 2mm; display: flex; justify-content: space-between; align-items: center;">
+        <div>
+          <div style="font-size: 6.2pt; font-weight: 900; text-transform: uppercase;">TEMP. DI CONTROLLO</div>
+          <div style="font-size: 6pt; font-weight: 700;">${escapeHtml(rangeTxt)}</div>
+        </div>
+        <div style="font-family: monospace; font-size: 15pt; font-weight: 900;">${escapeHtml(fmtT(targetVal))}</div>
+      </div>
+    `;
+    wrapper.appendChild(div);
+  });
+
+  wrapper.classList.remove('hidden');
+  window.print();
+  setTimeout(() => {
+    wrapper.classList.add('hidden');
+  }, 1000);
 }
 
 function openRenameFridgeModal(fridgeId, currentName, currentTarget, area = 'cucina') {

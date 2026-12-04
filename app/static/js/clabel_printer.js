@@ -518,15 +518,119 @@ function renderFurnitureLabelToCanvas(item, venueName, areaTag = 'HACCP', custom
     ny += nameFont + 3;
   });
 
-  // 3. Footer pulizia 7 giorni
+  // 3. Footer pulizia 7 giorni (testo nero su sfondo bianco con bordo nitido)
   const footerY = h - pad - footerH;
-  ctx.fillStyle = '#000000';
-  ctx.fillRect(pad, footerY, innerW, footerH);
   ctx.fillStyle = '#FFFFFF';
+  ctx.fillRect(pad, footerY, innerW, footerH);
+  ctx.strokeStyle = '#000000';
+  ctx.lineWidth = 2;
+  ctx.strokeRect(pad, footerY, innerW, footerH);
+  ctx.fillStyle = '#000000';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.font = `900 ${Math.round(13 * scale)}px Arial, Helvetica, sans-serif`;
   ctx.fillText('PULIZIA OBBLIGATORIA OGNI 7 GIORNI', w / 2, footerY + footerH / 2 + 1);
+
+  return canvas;
+}
+
+function _formatFridgeTempValue(val) {
+  const num = Number(val);
+  if (isNaN(num)) return '--°C';
+  const rounded = Math.abs(num - Math.round(num)) < 0.05 ? num.toFixed(0) : num.toFixed(1);
+  return `${num > 0 ? '+' : ''}${rounded}°C`;
+}
+
+function renderFridgeLabelToCanvas(fridge, venueName, areaTag = 'HACCP', customCfg = null) {
+  const cfg = customCfg || getClabelConfig();
+  const { canvas, ctx, w, h } = _createLabelCanvas(cfg);
+  const pad = 10;
+  const innerW = w - pad * 2;
+  const scale = h / 320;
+
+  const targetVal = (fridge.temperatura_target !== undefined && fridge.temperatura_target !== null)
+    ? Number(fridge.temperatura_target)
+    : Number(fridge.temperatura_massima !== undefined ? fridge.temperatura_massima : 4.0);
+  const tempStr = _formatFridgeTempValue(targetVal);
+
+  const hasMin = fridge.temperatura_minima !== undefined && fridge.temperatura_minima !== null;
+  const hasMax = fridge.temperatura_massima !== undefined && fridge.temperatura_massima !== null;
+  const rangeStr = (hasMin && hasMax)
+    ? `Range: ${_formatFridgeTempValue(fridge.temperatura_minima)} / ${_formatFridgeTempValue(fridge.temperatura_massima)}`
+    : 'Controllo giornaliero HACCP';
+
+  // Bordo esterno nitido
+  ctx.strokeStyle = '#000000';
+  ctx.lineWidth = 3;
+  ctx.strokeRect(4, 4, w - 8, h - 8);
+
+  // 1. Intestazione: Locale + Tag Area (su sfondo bianco con bordo)
+  let y = Math.round(15 * scale) + 12;
+  ctx.fillStyle = '#000000';
+  ctx.font = `900 ${Math.round(14 * scale)}px Arial, Helvetica, sans-serif`;
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(String(venueName || 'HACCP OK').toUpperCase().slice(0, 20), pad + 4, y);
+
+  const tagTxt = String(areaTag || 'HACCP').toUpperCase().slice(0, 14);
+  ctx.font = `900 ${Math.round(12 * scale)}px Arial, Helvetica, sans-serif`;
+  const tagW = Math.min(130, ctx.measureText(tagTxt).width + 14);
+  const tagH = Math.round(22 * scale);
+  ctx.strokeStyle = '#000000';
+  ctx.lineWidth = 2;
+  ctx.strokeRect(w - pad - tagW - 2, y - tagH / 2, tagW, tagH);
+  ctx.textAlign = 'center';
+  ctx.fillText(tagTxt, w - pad - tagW / 2 - 2, y + 1);
+
+  // Linea separazione intestazione
+  y += Math.round(15 * scale);
+  ctx.fillRect(pad, y, innerW, 2);
+
+  // 2. Nome Frigorifero / Freezer (centrale, grande e nitido)
+  y += Math.round(12 * scale);
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'top';
+  ctx.font = `bold ${Math.round(12 * scale)}px Arial, Helvetica, sans-serif`;
+  ctx.fillText('FRIGORIFERO / APPARECCHIO:', pad + 4, y);
+
+  const nomeFrigo = String(fridge.nome_frigorifero || fridge.nome || 'FRIGORIFERO').toUpperCase();
+  let nameFont = Math.round(26 * scale);
+  ctx.font = `900 ${nameFont}px Arial, Helvetica, sans-serif`;
+  let nameLines = _wrapCanvasText(ctx, nomeFrigo, innerW - 8, 2);
+  if (nameLines.length >= 2 && nomeFrigo.length > 22) {
+    nameFont = Math.round(21 * scale);
+    ctx.font = `900 ${nameFont}px Arial, Helvetica, sans-serif`;
+    nameLines = _wrapCanvasText(ctx, nomeFrigo, innerW - 8, 2);
+  }
+
+  y += Math.round(18 * scale);
+  nameLines.forEach(line => {
+    ctx.fillText(line, pad + 4, y);
+    y += nameFont + 4;
+  });
+
+  // 3. Riquadro Temperatura di Controllo (sfondo bianco + bordo nero nitido)
+  const tempBoxH = Math.round(74 * scale);
+  const tempBoxY = h - pad - tempBoxH - 2;
+  ctx.fillStyle = '#FFFFFF';
+  ctx.fillRect(pad, tempBoxY, innerW, tempBoxH);
+  ctx.strokeStyle = '#000000';
+  ctx.lineWidth = 2.5;
+  ctx.strokeRect(pad, tempBoxY, innerW, tempBoxH);
+
+  // Sinistra: etichetta + range
+  ctx.fillStyle = '#000000';
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'middle';
+  ctx.font = `900 ${Math.round(13 * scale)}px Arial, Helvetica, sans-serif`;
+  ctx.fillText('TEMP. DI CONTROLLO', pad + 10, tempBoxY + Math.round(24 * scale));
+  ctx.font = `bold ${Math.round(12 * scale)}px Arial, Helvetica, sans-serif`;
+  ctx.fillText(rangeStr, pad + 10, tempBoxY + Math.round(50 * scale));
+
+  // Destra: valore temperatura grande in grassetto
+  ctx.textAlign = 'right';
+  ctx.font = `900 ${Math.round(34 * scale)}px "Courier New", monospace`;
+  ctx.fillText(tempStr, w - pad - 10, tempBoxY + tempBoxH / 2 + 2);
 
   return canvas;
 }
