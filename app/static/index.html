@@ -4008,12 +4008,20 @@
 
             <div class="grid grid-cols-2 gap-2.5">
               <div>
-                <label class="block text-[10px] font-semibold text-slate-500">Spostamento X (mm)</label>
-                <input type="number" id="clabel-cfg-offset-x" value="0" min="-10" max="10" onchange="saveClabelSettingsFromModal(false)" class="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 font-bold text-center">
+                <label class="block text-[10px] font-bold text-slate-600 mb-1">Spostamento X (mm) <span class="font-normal text-slate-400">(- sx / + dx)</span></label>
+                <div class="flex items-center space-x-1">
+                  <button type="button" onclick="adjustClabelOffset('x', -1)" class="w-8 h-8 rounded-lg bg-slate-100 hover:bg-slate-200 border border-slate-300 font-black text-slate-700 cursor-pointer">-</button>
+                  <input type="number" id="clabel-cfg-offset-x" value="-2" min="-12" max="12" onchange="saveClabelSettingsFromModal(false)" class="w-full px-2 py-1.5 rounded-lg border border-slate-300 font-bold text-center">
+                  <button type="button" onclick="adjustClabelOffset('x', 1)" class="w-8 h-8 rounded-lg bg-slate-100 hover:bg-slate-200 border border-slate-300 font-black text-slate-700 cursor-pointer">+</button>
+                </div>
               </div>
               <div>
-                <label class="block text-[10px] font-semibold text-slate-500">Spostamento Y (mm)</label>
-                <input type="number" id="clabel-cfg-offset-y" value="0" min="-10" max="10" onchange="saveClabelSettingsFromModal(false)" class="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 font-bold text-center">
+                <label class="block text-[10px] font-bold text-slate-600 mb-1">Spostamento Y (mm) <span class="font-normal text-slate-400">(- su / + giù)</span></label>
+                <div class="flex items-center space-x-1">
+                  <button type="button" onclick="adjustClabelOffset('y', -1)" class="w-8 h-8 rounded-lg bg-slate-100 hover:bg-slate-200 border border-slate-300 font-black text-slate-700 cursor-pointer">-</button>
+                  <input type="number" id="clabel-cfg-offset-y" value="0" min="-12" max="12" onchange="saveClabelSettingsFromModal(false)" class="w-full px-2 py-1.5 rounded-lg border border-slate-300 font-bold text-center">
+                  <button type="button" onclick="adjustClabelOffset('y', 1)" class="w-8 h-8 rounded-lg bg-slate-100 hover:bg-slate-200 border border-slate-300 font-black text-slate-700 cursor-pointer">+</button>
+                </div>
               </div>
             </div>
 
@@ -4056,7 +4064,7 @@
   </div>
 
   <!-- Scripts (con parametro versione per forzare il refresh della cache browser) -->
-  <script src="/static/js/clabel_printer.js?v=20261204_clabel_ct221d_v1"></script>
+  <script src="/static/js/clabel_printer.js?v=20261204_clabel_ct221d_v2"></script>
   <script src="/static/js/app.js?v=20261204_clabel_ct221d_v26"></script>
 </body>
 </html>

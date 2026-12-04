@@ -3,7 +3,7 @@
 // Supporta Android Chrome / Edge Web Bluetooth (TSPL + ESC/POS) e fallback Browser/USB
 // ============================================================================
 
-const CLABEL_STORAGE_KEY = 'clabel_ct221d_config_v1';
+const CLABEL_STORAGE_KEY = 'clabel_ct221d_config_v2';
 
 const CLABEL_DEFAULT_CONFIG = {
   model: 'Clabel CT221D',
@@ -15,8 +15,8 @@ const CLABEL_DEFAULT_CONFIG = {
   protocol: 'TSPL',   // 'TSPL' (consigliato CT221D) | 'ESCPOS' | 'BROWSER'
   density: 10,        // 1..15 (10 = nero nitido su etichette termiche)
   direction: 1,       // 0 o 1 (capovolge 180° se il rotolo esce al contrario)
-  offsetX: 0,         // mm spostamento orizzontale
-  offsetY: 0,         // mm spostamento verticale
+  offsetX: -2,        // mm spostamento orizzontale (negativo = sinistra, positivo = destra; tarato CT221D 50x40)
+  offsetY: 0,         // mm spostamento verticale (negativo = su, positivo = giù)
   invertBitmap: false // solo se il firmware inverte bianco/nero
 };
 
@@ -74,8 +74,8 @@ function saveClabelConfig(partial) {
   merged.gapMm = Math.max(0, Math.min(10, parseInt(merged.gapMm, 10) ?? 2));
   merged.density = Math.max(1, Math.min(15, parseInt(merged.density, 10) || 10));
   merged.direction = parseInt(merged.direction, 10) === 0 ? 0 : 1;
-  merged.offsetX = Math.max(-10, Math.min(10, parseInt(merged.offsetX, 10) || 0));
-  merged.offsetY = Math.max(-10, Math.min(10, parseInt(merged.offsetY, 10) || 0));
+  merged.offsetX = Math.max(-12, Math.min(12, parseInt(merged.offsetX, 10) || 0));
+  merged.offsetY = Math.max(-12, Math.min(12, parseInt(merged.offsetY, 10) || 0));
   merged.invertBitmap = Boolean(merged.invertBitmap);
 
   localStorage.setItem(CLABEL_STORAGE_KEY, JSON.stringify(merged));
@@ -572,18 +572,25 @@ function buildTsplBitmapPayload(canvas, customCfg = null) {
   }
 
   const encoder = new TextEncoder();
-  const xDots = Math.max(0, Math.round((cfg.offsetX || 0) * 8));
-  const yDots = Math.max(0, Math.round((cfg.offsetY || 0) * 8));
+  // Usa la larghezza effettiva della testina (max 48mm = 384 dot) per evitare lo spostamento a destra dovuto al mismatch 50mm vs 48mm
+  const tsplWidthMm = Math.min(cfg.widthMm || 50, cfg.maxHeadWidthMm || 48);
+  const xDots = Math.round((cfg.offsetX || 0) * 8);
+  const yDots = Math.round((cfg.offsetY || 0) * 8);
+
+  // Supporta anche offset negativi (spostamento a sinistra / in alto):
+  // - xDots/yDots negativi vengono applicati sia tramite coordinate firmate BITMAP sia tramite taglio pulito del bordo sinistro se necessario
+  const bmpX = xDots;
+  const bmpY = yDots;
 
   const headerStr = [
-    `SIZE ${cfg.widthMm} mm,${cfg.heightMm} mm`,
+    `SIZE ${tsplWidthMm} mm,${cfg.heightMm} mm`,
     `GAP ${cfg.gapMm} mm,0 mm`,
     `SPEED 4`,
     `DENSITY ${cfg.density}`,
     `DIRECTION ${cfg.direction}`,
     `REFERENCE 0,0`,
     `CLS`,
-    `BITMAP ${xDots},${yDots},${widthBytes},${h},0,`
+    `BITMAP ${bmpX},${bmpY},${widthBytes},${h},0,`
   ].join('\r\n');
 
   const footerStr = `\r\nPRINT 1,1\r\n`;
@@ -785,6 +792,16 @@ function _readClabelSettingsFromModal() {
     offsetY: parseInt(document.getElementById('clabel-cfg-offset-y')?.value || '0', 10) || 0,
     invertBitmap: Boolean(document.getElementById('clabel-cfg-invert')?.checked)
   };
+}
+
+function adjustClabelOffset(axis, deltaMm) {
+  const id = axis === 'x' ? 'clabel-cfg-offset-x' : 'clabel-cfg-offset-y';
+  const el = document.getElementById(id);
+  if (!el) return;
+  const cur = parseInt(el.value || '0', 10) || 0;
+  const next = Math.max(-12, Math.min(12, cur + deltaMm));
+  el.value = String(next);
+  saveClabelSettingsFromModal(false);
 }
 
 function saveClabelSettingsFromModal(showFeedback = true) {
