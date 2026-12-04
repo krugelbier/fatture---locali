@@ -1910,22 +1910,18 @@ async function renderAndPrintFridgeLabels(items, areaTag = 'HACCP', forceBrowser
     div.style.overflow = 'hidden';
 
     div.innerHTML = `
-      <div>
-        <div style="font-size: 6.5pt; font-weight: 800; text-transform: uppercase; border-bottom: 1.5px solid #000; padding-bottom: 0.6mm; display: flex; justify-content: space-between; align-items: center;">
-          <span>${escapeHtml(venueName)}</span>
-          <span style="border: 1px solid #000; padding: 0.3mm 1.2mm; font-size: 6pt; font-weight: 900;">${escapeHtml(areaTag)}</span>
-        </div>
-        <div style="font-size: 6pt; font-weight: bold; text-transform: uppercase; margin-top: 1.5mm;">FRIGORIFERO / APPARECCHIO:</div>
-        <div style="font-size: 11pt; font-weight: 900; text-transform: uppercase; line-height: 1.12; margin-top: 0.5mm; word-break: break-word;">
+      <div style="font-size: 5.5pt; font-weight: 900; text-transform: uppercase; border-bottom: 1px solid #000; padding-bottom: 0.4mm; display: flex; justify-content: space-between; align-items: center;">
+        <span>${escapeHtml(venueName)}</span>
+        <span>${escapeHtml(areaTag)}</span>
+      </div>
+      <div style="flex: 1; display: flex; align-items: center; justify-content: center; text-align: center; padding: 0.8mm 0;">
+        <div style="font-size: 16pt; font-weight: 900; text-transform: uppercase; line-height: 1.05; word-break: break-word;">
           ${escapeHtml(f.nome_frigorifero || f.nome || 'FRIGORIFERO')}
         </div>
       </div>
-      <div style="border: 1.5px solid #000; background: #fff; color: #000; padding: 1.2mm 2mm; display: flex; justify-content: space-between; align-items: center;">
-        <div>
-          <div style="font-size: 6.2pt; font-weight: 900; text-transform: uppercase;">TEMP. DI CONTROLLO</div>
-          <div style="font-size: 6pt; font-weight: 700;">${escapeHtml(rangeTxt)}</div>
-        </div>
-        <div style="font-family: monospace; font-size: 15pt; font-weight: 900;">${escapeHtml(fmtT(targetVal))}</div>
+      <div style="border: 1.8px solid #000; background: #fff; color: #000; padding: 0.8mm 1.5mm; text-align: center;">
+        <div style="font-size: 5.8pt; font-weight: 900; text-transform: uppercase;">${escapeHtml(rangeTxt)}</div>
+        <div style="font-size: 24pt; font-weight: 900; line-height: 1.05;">${escapeHtml(fmtT(targetVal))}</div>
       </div>
     `;
     wrapper.appendChild(div);
