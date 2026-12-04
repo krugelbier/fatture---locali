@@ -1304,7 +1304,7 @@ async function printLabelsBatch(labels, forceBrowserPrint = false) {
           <span>PREPARAZIONE:</span>
           <strong style="font-family: monospace;">${formatDisplayDateTime(lbl.data_preparazione)}</strong>
         </div>
-        <div style="display: flex; justify-content: space-between; margin-top: 0.8mm; padding: 0.6mm 1.2mm; background: #000; color: #fff; font-size: 7.8pt;">
+        <div style="display: flex; justify-content: space-between; margin-top: 0.8mm; padding: 0.6mm 1.2mm; background: #fff; color: #000; border: 1.5px solid #000; font-size: 7.8pt;">
           <span style="font-weight: 900;">SCADENZA:</span>
           <strong style="font-family: monospace; font-weight: 900;">${formatDisplayDateTime(lbl.data_scadenza)}</strong>
         </div>

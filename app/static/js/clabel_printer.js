@@ -426,11 +426,14 @@ function renderFoodLabelToCanvas(lbl, venueName, customCfg = null) {
   ctx.font = `900 ${Math.round(15 * scale)}px "Courier New", monospace`;
   ctx.fillText(prepFmt, w - pad - 4, prepRowY);
 
-  // Barra nera ad altissimo contrasto per SCADENZA
-  ctx.fillStyle = '#000000';
-  ctx.fillRect(pad, scadBarY, innerW, scadBarH);
-
+  // Riquadro bianco con bordo nero nitido per SCADENZA (testo nero su sfondo bianco)
   ctx.fillStyle = '#FFFFFF';
+  ctx.fillRect(pad, scadBarY, innerW, scadBarH);
+  ctx.strokeStyle = '#000000';
+  ctx.lineWidth = 2;
+  ctx.strokeRect(pad, scadBarY, innerW, scadBarH);
+
+  ctx.fillStyle = '#000000';
   ctx.textAlign = 'left';
   ctx.font = `900 ${Math.round(15 * scale)}px Arial, Helvetica, sans-serif`;
   ctx.fillText('SCADENZA:', pad + 8, scadBarY + scadBarH / 2 + 1);
