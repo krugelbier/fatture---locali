@@ -1041,15 +1041,19 @@ function recalculateLabelExpiry() {
   updateLabelPreviewFromForm();
 }
 
-function updateLabelPreviewDimensions() {
-  const wMm = parseInt(document.getElementById('label-width-mm').value) || 60;
+function updateLabelPreviewDimensions(persistToPrinterCfg = false) {
+  const wMm = parseInt(document.getElementById('label-width-mm').value) || 50;
   const hMm = parseInt(document.getElementById('label-height-mm').value) || 40;
 
-  // Scala grafica a schermo
+  if (persistToPrinterCfg && typeof saveClabelConfig === 'function') {
+    saveClabelConfig({ widthMm: wMm, heightMm: hMm });
+  }
+
+  // Scala grafica a schermo proporzionata in mm
   const previewBox = document.getElementById('label-preview-box');
   if (previewBox) {
-    previewBox.style.width = `${Math.max(220, Math.min(380, wMm * 4.4))}px`;
-    previewBox.style.minHeight = `${Math.max(160, Math.min(280, hMm * 4.4))}px`;
+    previewBox.style.width = `${Math.max(220, Math.min(360, wMm * 5.0))}px`;
+    previewBox.style.minHeight = `${Math.max(160, Math.min(280, hMm * 5.0))}px`;
   }
 }
 
@@ -1131,7 +1135,7 @@ async function handleCreateLabelSubmit(event) {
   const dtPrep = document.getElementById('label-dt-prep').value;
   const dtExp = document.getElementById('label-dt-exp').value;
   const durationHours = parseInt(document.getElementById('label-duration-hours').textContent) || 48;
-  const widthMm = parseInt(document.getElementById('label-width-mm').value) || 60;
+  const widthMm = parseInt(document.getElementById('label-width-mm').value) || 50;
   const heightMm = parseInt(document.getElementById('label-height-mm').value) || 40;
   const avvisoScadenza = document.getElementById('label-avviso-scadenza') ? document.getElementById('label-avviso-scadenza').checked : true;
 
@@ -1217,25 +1221,57 @@ function printAllLabelsFromLastBatch() {
   printLabelsBatch(cachedLastSavedLotLabels);
 }
 
-function printLabelsBatch(labels) {
+function _applyDynamicPrintPageSize(wMm, hMm) {
+  let styleEl = document.getElementById('dynamic-label-page-style');
+  if (!styleEl) {
+    styleEl = document.createElement('style');
+    styleEl.id = 'dynamic-label-page-style';
+    document.head.appendChild(styleEl);
+  }
+  styleEl.textContent = `@media print { @page { size: ${wMm}mm ${hMm}mm; margin: 0; } }`;
+}
+
+async function printLabelsBatch(labels, forceBrowserPrint = false) {
   if (!labels || labels.length === 0) return;
-  const wrapper = document.getElementById('printable-label-wrapper');
-  if (!wrapper) return;
 
   const venueName = activeVenueId === 1 ? 'Krügel – Lavis' : 'Cafè L’Incontro – Pergine';
+  const cfg = (typeof getClabelConfig === 'function')
+    ? getClabelConfig()
+    : { widthMm: 50, heightMm: 40, protocol: 'BROWSER' };
+
+  // 1. Stampa diretta Bluetooth su Clabel CT221D (Android Chrome / Web Bluetooth)
+  if (!forceBrowserPrint && cfg.protocol !== 'BROWSER' && typeof isWebBluetoothSupported === 'function' && isWebBluetoothSupported()) {
+    const first = labels[0];
+    const effectiveCfg = {
+      ...cfg,
+      widthMm: first.formato_larghezza_mm || first.larghezza_mm || cfg.widthMm || 50,
+      heightMm: first.formato_altezza_mm || first.altezza_mm || cfg.heightMm || 40
+    };
+    const canvases = labels.map(lbl => renderFoodLabelToCanvas(lbl, venueName, effectiveCfg));
+    await printCanvasesViaClabelBluetooth(canvases, effectiveCfg);
+    return;
+  }
+
+  // 2. Fallback stampa di sistema / Browser / Driver USB PC calibrata sui mm esatti
+  const wrapper = document.getElementById('printable-label-wrapper');
+  if (!wrapper) return;
   wrapper.innerHTML = '';
 
+  const pageW = labels[0].formato_larghezza_mm || labels[0].larghezza_mm || cfg.widthMm || 50;
+  const pageH = labels[0].formato_altezza_mm || labels[0].altezza_mm || cfg.heightMm || 40;
+  _applyDynamicPrintPageSize(pageW, pageH);
+
   labels.forEach(lbl => {
-    const wMm = lbl.formato_larghezza_mm || lbl.larghezza_mm || 60;
-    const hMm = lbl.formato_altezza_mm || lbl.altezza_mm || 40;
-    const pezzoTxt = lbl.pezzo_label || `Pezzo ${lbl.numero_pezzo || 1} di ${lbl.numero_pezzi || 1}`;
+    const wMm = lbl.formato_larghezza_mm || lbl.larghezza_mm || cfg.widthMm || 50;
+    const hMm = lbl.formato_altezza_mm || lbl.altezza_mm || cfg.heightMm || 40;
+    const pezzoTxt = lbl.pezzo_label || `PZ ${lbl.numero_pezzo || 1}/${lbl.numero_pezzi || 1}`;
 
     const div = document.createElement('div');
     div.className = 'haccp-printable-single-label';
     div.style.width = `${wMm}mm`;
-    div.style.minHeight = `${hMm}mm`;
-    div.style.border = '2px solid #000';
-    div.style.padding = '2.5mm 3.5mm';
+    div.style.height = `${hMm}mm`;
+    div.style.border = '1.5px solid #000';
+    div.style.padding = '2mm 2.5mm';
     div.style.fontFamily = '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif';
     div.style.boxSizing = 'border-box';
     div.style.display = 'flex';
@@ -1243,32 +1279,33 @@ function printLabelsBatch(labels) {
     div.style.justifyContent = 'space-between';
     div.style.background = '#fff';
     div.style.color = '#000';
+    div.style.overflow = 'hidden';
 
     div.innerHTML = `
       <div>
-        <div style="font-size: 7.5pt; font-weight: bold; text-transform: uppercase; border-bottom: 1px solid #000; padding-bottom: 0.8mm; display: flex; justify-content: space-between; align-items: center;">
+        <div style="font-size: 6.5pt; font-weight: 800; text-transform: uppercase; border-bottom: 1px solid #000; padding-bottom: 0.6mm; display: flex; justify-content: space-between; align-items: center;">
           <span>${escapeHtml(venueName)}</span>
-          <span style="font-family: monospace; font-size: 8pt; font-weight: 900;">${escapeHtml(lbl.lotto_interno || '')}</span>
+          <span style="font-family: monospace; font-size: 7pt; font-weight: 900;">${escapeHtml(lbl.lotto_interno || '')}</span>
         </div>
-        <div style="font-size: 11pt; font-weight: 900; line-height: 1.15; margin-top: 1.5mm; text-transform: uppercase; word-break: break-word;">
+        <div style="font-size: 10pt; font-weight: 900; line-height: 1.12; margin-top: 1.2mm; text-transform: uppercase; word-break: break-word;">
           ${escapeHtml(lbl.prodotto_nome || lbl.prodotto)}
         </div>
-        <div style="font-size: 7.5pt; margin-top: 1mm; display: flex; justify-content: space-between; align-items: center;">
-          <span>PREP. DA: <strong>${escapeHtml(lbl.preparato_da)}</strong></span>
-          <strong style="font-size: 8pt; background: #eee; padding: 0.5mm 1.5mm; border-radius: 2px;">${escapeHtml(pezzoTxt)}</strong>
+        <div style="font-size: 6.8pt; margin-top: 1mm; display: flex; justify-content: space-between; align-items: center;">
+          <span>PREP: <strong>${escapeHtml(lbl.preparato_da)}</strong></span>
+          <strong style="font-size: 7pt; border: 1px solid #000; padding: 0.3mm 1.2mm;">${escapeHtml(pezzoTxt)}</strong>
         </div>
         ${lbl.lotto_originale ? `
-        <div style="font-size: 7pt; margin-top: 0.8mm; color: #222;">
+        <div style="font-size: 6.5pt; margin-top: 0.6mm; color: #111;">
           LOTTO ORIG.: <span style="font-family: monospace; font-weight: bold;">${escapeHtml(lbl.lotto_originale)}</span>
         </div>` : ''}
       </div>
-      <div style="border-top: 1px dashed #000; padding-top: 1mm; font-size: 7.5pt; margin-top: 1.5mm;">
+      <div style="border-top: 1px dashed #000; padding-top: 0.8mm; font-size: 7pt; margin-top: 1mm;">
         <div style="display: flex; justify-content: space-between;">
           <span>PREPARAZIONE:</span>
           <strong style="font-family: monospace;">${formatDisplayDateTime(lbl.data_preparazione)}</strong>
         </div>
-        <div style="display: flex; justify-content: space-between; margin-top: 0.8mm; font-size: 8.5pt;">
-          <span style="font-weight: bold;">SCADENZA:</span>
+        <div style="display: flex; justify-content: space-between; margin-top: 0.8mm; padding: 0.6mm 1.2mm; background: #000; color: #fff; font-size: 7.8pt;">
+          <span style="font-weight: 900;">SCADENZA:</span>
           <strong style="font-family: monospace; font-weight: 900;">${formatDisplayDateTime(lbl.data_scadenza)}</strong>
         </div>
       </div>
@@ -1288,7 +1325,7 @@ function executeTestPrint() {
   const venueName = activeVenueId === 1 ? 'Krügel – Lavis' : 'Cafè L’Incontro – Pergine';
   const now = new Date();
   const exp = new Date(now.getTime() + 48 * 3600 * 1000);
-  const wMm = parseInt(document.getElementById('label-width-mm').value) || 60;
+  const wMm = parseInt(document.getElementById('label-width-mm').value) || 50;
   const hMm = parseInt(document.getElementById('label-height-mm').value) || 40;
 
   printLabelsBatch([{
@@ -1299,7 +1336,7 @@ function executeTestPrint() {
     lotto_interno: activeVenueId === 1 ? 'LAV-PROVA' : 'PER-PROVA',
     numero_pezzo: 1,
     numero_pezzi: 1,
-    pezzo_label: 'Pezzo 1 di 1 (Stampa Prova)',
+    pezzo_label: 'PZ 1/1',
     data_preparazione: now.toISOString(),
     data_scadenza: exp.toISOString(),
     formato_larghezza_mm: wMm,
@@ -4332,20 +4369,37 @@ function printAllFurnitureLabels(area = 'cucina') {
   renderAndPrintFurnitureLabels(list, cfg.labelAreaTag);
 }
 
-function renderAndPrintFurnitureLabels(items, areaTag = 'HACCP') {
-  const wrapper = document.getElementById('printable-label-wrapper');
-  if (!wrapper) return;
+async function renderAndPrintFurnitureLabels(items, areaTag = 'HACCP', forceBrowserPrint = false) {
+  if (!items || items.length === 0) return;
 
   const venueName = activeVenueId === 1 ? 'Krügel – Lavis' : 'Cafè L’Incontro – Pergine';
+  const cfg = (typeof getClabelConfig === 'function')
+    ? getClabelConfig()
+    : { widthMm: 50, heightMm: 40, protocol: 'BROWSER' };
+
+  // 1. Stampa diretta Bluetooth su Clabel CT221D (Android Chrome / Web Bluetooth)
+  if (!forceBrowserPrint && cfg.protocol !== 'BROWSER' && typeof isWebBluetoothSupported === 'function' && isWebBluetoothSupported()) {
+    const canvases = items.map(f => renderFurnitureLabelToCanvas(f, venueName, areaTag, cfg));
+    await printCanvasesViaClabelBluetooth(canvases, cfg);
+    return;
+  }
+
+  // 2. Fallback stampa di sistema / Browser / Driver USB PC (50x40 mm)
+  const wrapper = document.getElementById('printable-label-wrapper');
+  if (!wrapper) return;
   wrapper.innerHTML = '';
+
+  const wMm = cfg.widthMm || 50;
+  const hMm = cfg.heightMm || 40;
+  _applyDynamicPrintPageSize(wMm, hMm);
 
   items.forEach(f => {
     const div = document.createElement('div');
     div.className = 'haccp-printable-single-label';
-    div.style.width = '60mm';
-    div.style.minHeight = '40mm';
-    div.style.border = '2.5px solid #000';
-    div.style.padding = '2.5mm 3.5mm';
+    div.style.width = `${wMm}mm`;
+    div.style.height = `${hMm}mm`;
+    div.style.border = '2px solid #000';
+    div.style.padding = '2mm 2.5mm';
     div.style.fontFamily = '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif';
     div.style.boxSizing = 'border-box';
     div.style.display = 'flex';
@@ -4354,28 +4408,28 @@ function renderAndPrintFurnitureLabels(items, areaTag = 'HACCP') {
     div.style.background = '#fff';
     div.style.color = '#000';
     div.style.pageBreakAfter = 'always';
+    div.style.overflow = 'hidden';
 
     div.innerHTML = `
       <div>
-        <div style="font-size: 7.5pt; font-weight: 800; text-transform: uppercase; border-bottom: 1.5px solid #000; padding-bottom: 0.8mm; display: flex; justify-content: space-between; align-items: center;">
-          <span style="letter-spacing: 0.4px;">${escapeHtml(venueName)}</span>
-          <span style="background: #000; color: #fff; font-size: 6.5pt; font-weight: 900; padding: 0.5mm 1.5mm; border-radius: 2px;">${escapeHtml(areaTag)}</span>
+        <div style="font-size: 6.5pt; font-weight: 800; text-transform: uppercase; border-bottom: 1.5px solid #000; padding-bottom: 0.6mm; display: flex; justify-content: space-between; align-items: center;">
+          <span style="letter-spacing: 0.3px;">${escapeHtml(venueName)}</span>
+          <span style="background: #000; color: #fff; font-size: 6pt; font-weight: 900; padding: 0.4mm 1.2mm;">${escapeHtml(areaTag)}</span>
         </div>
-        <div style="display: flex; align-items: center; gap: 3mm; margin-top: 2mm;">
-          <div style="font-size: 24pt; font-family: monospace; font-weight: 900; border: 2.5px solid #000; padding: 0.5mm 2.5mm; border-radius: 4px; line-height: 1; text-align: center; min-width: 14mm;">
+        <div style="display: flex; align-items: center; gap: 2.5mm; margin-top: 2mm;">
+          <div style="font-size: 20pt; font-family: monospace; font-weight: 900; border: 2px solid #000; padding: 0.6mm 2mm; line-height: 1; text-align: center; min-width: 13mm;">
             ${escapeHtml(f.codice)}
           </div>
           <div style="flex: 1; min-width: 0;">
-            <div style="font-size: 6.5pt; font-weight: bold; text-transform: uppercase; color: #333;">PIANO / MOBILE:</div>
-            <div style="font-size: 10.5pt; font-weight: 900; text-transform: uppercase; line-height: 1.15; word-break: break-word;">
+            <div style="font-size: 6pt; font-weight: bold; text-transform: uppercase; color: #333;">PIANO / MOBILE:</div>
+            <div style="font-size: 9.5pt; font-weight: 900; text-transform: uppercase; line-height: 1.12; word-break: break-word;">
               ${escapeHtml(f.nome)}
             </div>
           </div>
         </div>
       </div>
-      <div style="border-top: 1.5px dashed #000; padding-top: 1mm; margin-top: 1.5mm; display: flex; justify-content: space-between; align-items: center;">
-        <span style="font-size: 7pt; font-weight: 800; text-transform: uppercase;">SANIFICAZIONE PERIODICA:</span>
-        <span style="font-size: 7.5pt; font-weight: 900; background: #eee; padding: 0.5mm 2mm; border-radius: 2px;">OGNI 7 GIORNI</span>
+      <div style="background: #000; color: #fff; padding: 0.8mm 1.5mm; text-align: center; font-size: 6.8pt; font-weight: 900; text-transform: uppercase;">
+        PULIZIA OBBLIGATORIA OGNI 7 GIORNI
       </div>
     `;
     wrapper.appendChild(div);

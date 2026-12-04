@@ -1,0 +1,870 @@
+// ============================================================================
+// CLABEL CT221D - MOTORE STAMPA TERMICA BLUETOOTH (50x40 mm @ 203 DPI)
+// Supporta Android Chrome / Edge Web Bluetooth (TSPL + ESC/POS) e fallback Browser/USB
+// ============================================================================
+
+const CLABEL_STORAGE_KEY = 'clabel_ct221d_config_v1';
+
+const CLABEL_DEFAULT_CONFIG = {
+  model: 'Clabel CT221D',
+  widthMm: 50,
+  heightMm: 40,
+  gapMm: 2,
+  dpi: 203,           // 8 dots/mm (testina CT221D: larghezza utile max 48mm = 384 dot)
+  maxHeadWidthMm: 48,
+  protocol: 'TSPL',   // 'TSPL' (consigliato CT221D) | 'ESCPOS' | 'BROWSER'
+  density: 10,        // 1..15 (10 = nero nitido su etichette termiche)
+  direction: 1,       // 0 o 1 (capovolge 180° se il rotolo esce al contrario)
+  offsetX: 0,         // mm spostamento orizzontale
+  offsetY: 0,         // mm spostamento verticale
+  invertBitmap: false // solo se il firmware inverte bianco/nero
+};
+
+// Tutti i principali UUID BLE usati da stampanti termiche Clabel / TSPL / UART
+const CLABEL_OPTIONAL_SERVICES = [
+  '0000ff00-0000-1000-8000-00805f9b34fb',
+  '49535343-fe7d-4ae5-8fa9-9fafd205e455',
+  '0000ae30-0000-1000-8000-00805f9b34fb',
+  '0000ffe0-0000-1000-8000-00805f9b34fb',
+  '000018f0-0000-1000-8000-00805f9b34fb',
+  'e7810a71-73ae-499d-8c15-faa9aef0c3f2',
+  'bef8d6c9-9c21-4c9e-b632-bd58c1009f9f',
+  '0000fff0-0000-1000-8000-00805f9b34fb',
+  '0000fee7-0000-1000-8000-00805f9b34fb'
+];
+
+const CLABEL_SERVICE_PRIORITY = [
+  '0000ff00',
+  '49535343',
+  '0000ae30',
+  '0000ffe0',
+  '000018f0',
+  'e7810a71',
+  'bef8d6c9',
+  '0000fff0',
+  '0000fee7'
+];
+
+const clabelState = {
+  device: null,
+  server: null,
+  characteristic: null,
+  serviceUuid: null,
+  charUuid: null,
+  isPrinting: false,
+  chunkSize: 100
+};
+
+function getClabelConfig() {
+  try {
+    const raw = localStorage.getItem(CLABEL_STORAGE_KEY);
+    if (raw) {
+      return { ...CLABEL_DEFAULT_CONFIG, ...JSON.parse(raw) };
+    }
+  } catch (e) {
+    console.warn('Config Clabel non valida, uso default:', e);
+  }
+  return { ...CLABEL_DEFAULT_CONFIG };
+}
+
+function saveClabelConfig(partial) {
+  const merged = { ...getClabelConfig(), ...partial };
+  merged.widthMm = Math.max(20, Math.min(100, parseInt(merged.widthMm, 10) || 50));
+  merged.heightMm = Math.max(15, Math.min(120, parseInt(merged.heightMm, 10) || 40));
+  merged.gapMm = Math.max(0, Math.min(10, parseInt(merged.gapMm, 10) ?? 2));
+  merged.density = Math.max(1, Math.min(15, parseInt(merged.density, 10) || 10));
+  merged.direction = parseInt(merged.direction, 10) === 0 ? 0 : 1;
+  merged.offsetX = Math.max(-10, Math.min(10, parseInt(merged.offsetX, 10) || 0));
+  merged.offsetY = Math.max(-10, Math.min(10, parseInt(merged.offsetY, 10) || 0));
+  merged.invertBitmap = Boolean(merged.invertBitmap);
+
+  localStorage.setItem(CLABEL_STORAGE_KEY, JSON.stringify(merged));
+
+  // Sincronizza gli input del form Etichette Alimenti
+  const wEl = document.getElementById('label-width-mm');
+  const hEl = document.getElementById('label-height-mm');
+  if (wEl) wEl.value = String(merged.widthMm);
+  if (hEl) hEl.value = String(merged.heightMm);
+  if (typeof updateLabelPreviewDimensions === 'function') {
+    updateLabelPreviewDimensions();
+  }
+  updateClabelStatusBadges();
+  return merged;
+}
+
+function isWebBluetoothSupported() {
+  return typeof navigator !== 'undefined' && Boolean(navigator.bluetooth);
+}
+
+function isClabelConnected() {
+  return Boolean(
+    clabelState.device &&
+    clabelState.device.gatt &&
+    clabelState.device.gatt.connected &&
+    clabelState.characteristic
+  );
+}
+
+function _sleepMs(ms) {
+  return new Promise(resolve => setTimeout(resolve, ms));
+}
+
+function _scoreBleService(uuid) {
+  const low = String(uuid || '').toLowerCase();
+  const idx = CLABEL_SERVICE_PRIORITY.findIndex(prefix => low.startsWith(prefix));
+  return idx === -1 ? 999 : idx;
+}
+
+async function _resolveWritableCharacteristic(server) {
+  const services = await server.getPrimaryServices();
+  if (!services || services.length === 0) {
+    throw new Error('Nessun servizio Bluetooth GATT trovato sulla stampante.');
+  }
+
+  // Ordina i servizi dando priorità ai canali dati stampanti termiche
+  const sortedServices = [...services].sort((a, b) => _scoreBleService(a.uuid) - _scoreBleService(b.uuid));
+  const candidates = [];
+
+  for (const svc of sortedServices) {
+    // Salta servizi standard di sistema (Generic Access, Generic Attribute, Device Info)
+    const u = String(svc.uuid || '').toLowerCase();
+    if (u.startsWith('00001800') || u.startsWith('00001801') || u.startsWith('0000180a') || u.startsWith('0000180f')) {
+      continue;
+    }
+    try {
+      const chars = await svc.getCharacteristics();
+      for (const ch of chars) {
+        if (ch.properties && (ch.properties.writeWithoutResponse || ch.properties.write)) {
+          candidates.push({
+            serviceUuid: svc.uuid,
+            charUuid: ch.uuid,
+            characteristic: ch,
+            score: _scoreBleService(svc.uuid) * 10 + (ch.properties.writeWithoutResponse ? 0 : 1)
+          });
+        }
+      }
+    } catch (e) {
+      // Alcuni servizi protetti non espongono caratteristiche: continua
+    }
+  }
+
+  if (candidates.length === 0) {
+    throw new Error('Nessuna caratteristica Bluetooth scrivibile trovata. Assicurati di aver selezionato la stampante Clabel CT221D.');
+  }
+
+  candidates.sort((a, b) => a.score - b.score);
+  return candidates[0];
+}
+
+async function connectClabelBluetooth() {
+  if (!isWebBluetoothSupported()) {
+    if (typeof showToast === 'function') {
+      showToast('Web Bluetooth non supportato su questo browser. Usa Chrome su Android oppure la modalità Stampa Browser/USB.', 'error');
+    }
+    return false;
+  }
+
+  try {
+    let device = clabelState.device;
+    if (!device) {
+      device = await navigator.bluetooth.requestDevice({
+        acceptAllDevices: true,
+        optionalServices: CLABEL_OPTIONAL_SERVICES
+      });
+      device.addEventListener('gattserverdisconnected', () => {
+        clabelState.server = null;
+        clabelState.characteristic = null;
+        updateClabelStatusBadges();
+      });
+      clabelState.device = device;
+    }
+
+    if (typeof showToast === 'function') {
+      showToast(`Connessione a ${device.name || 'Clabel CT221D'}...`, 'info');
+    }
+
+    const server = await device.gatt.connect();
+    const resolved = await _resolveWritableCharacteristic(server);
+
+    clabelState.server = server;
+    clabelState.characteristic = resolved.characteristic;
+    clabelState.serviceUuid = resolved.serviceUuid;
+    clabelState.charUuid = resolved.charUuid;
+    clabelState.chunkSize = 100;
+
+    updateClabelStatusBadges();
+    if (typeof showToast === 'function') {
+      showToast(`Stampante ${device.name || 'Clabel CT221D'} connessa via Bluetooth!`, 'success');
+    }
+    return true;
+  } catch (err) {
+    if (err && err.name === 'NotFoundError') {
+      // L'utente ha annullato il selettore Bluetooth
+      return false;
+    }
+    console.error('Errore connessione Bluetooth Clabel:', err);
+    if (typeof showToast === 'function') {
+      showToast(err.message || 'Errore connessione Bluetooth alla Clabel CT221D.', 'error');
+    }
+    return false;
+  }
+}
+
+function disconnectClabelBluetooth() {
+  try {
+    if (clabelState.device && clabelState.device.gatt && clabelState.device.gatt.connected) {
+      clabelState.device.gatt.disconnect();
+    }
+  } catch (e) {
+    // Ignora errori in chiusura
+  }
+  clabelState.device = null;
+  clabelState.server = null;
+  clabelState.characteristic = null;
+  clabelState.serviceUuid = null;
+  clabelState.charUuid = null;
+  updateClabelStatusBadges();
+  if (typeof showToast === 'function') {
+    showToast('Stampante Bluetooth disconnessa.', 'info');
+  }
+}
+
+async function _writeBlePayload(bytes) {
+  if (!isClabelConnected()) {
+    // Prova riconnessione automatica se il dispositivo è già associato
+    if (clabelState.device) {
+      const ok = await connectClabelBluetooth();
+      if (!ok) throw new Error('Stampante Bluetooth non connessa.');
+    } else {
+      throw new Error('Stampante Bluetooth non connessa.');
+    }
+  }
+
+  const ch = clabelState.characteristic;
+  const useNoResp = Boolean(ch.properties && ch.properties.writeWithoutResponse);
+  let chunkSize = clabelState.chunkSize || 100;
+  let offset = 0;
+
+  while (offset < bytes.length) {
+    const end = Math.min(offset + chunkSize, bytes.length);
+    const slice = bytes.slice(offset, end);
+
+    try {
+      if (useNoResp && typeof ch.writeValueWithoutResponse === 'function') {
+        await ch.writeValueWithoutResponse(slice);
+      } else {
+        await ch.writeValue(slice);
+      }
+      offset = end;
+      await _sleepMs(chunkSize <= 20 ? 12 : 18);
+    } catch (err) {
+      // Auto-fallback MTU a 20 byte se il dispositivo Android rifiuta pacchetti più grandi
+      if (chunkSize > 20) {
+        chunkSize = 20;
+        clabelState.chunkSize = 20;
+        await _sleepMs(40);
+        continue;
+      }
+      throw err;
+    }
+  }
+}
+
+// ============================================================================
+// RENDERING MONOCROMATICO 203 DPI (8 DOT/MM) SU CANVAS PER ETICHETTE 50x40 MM
+// ============================================================================
+function _wrapCanvasText(ctx, text, maxWidth, maxLines) {
+  const words = String(text || '').trim().split(/\s+/).filter(Boolean);
+  if (words.length === 0) return [''];
+  const lines = [];
+  let current = '';
+
+  for (const word of words) {
+    const test = current ? `${current} ${word}` : word;
+    if (ctx.measureText(test).width <= maxWidth) {
+      current = test;
+    } else {
+      if (current) {
+        lines.push(current);
+        current = word;
+      } else {
+        // Parola singola più lunga della riga: tronca pulito
+        let cut = word;
+        while (cut.length > 2 && ctx.measureText(cut + '.').width > maxWidth) {
+          cut = cut.slice(0, -1);
+        }
+        lines.push(cut);
+        current = '';
+      }
+      if (lines.length >= maxLines) break;
+    }
+  }
+  if (current && lines.length < maxLines) {
+    lines.push(current);
+  }
+  return lines.slice(0, maxLines);
+}
+
+function _createLabelCanvas(cfg) {
+  const dotsPerMm = 8; // 203 DPI
+  const printableWmm = Math.min(cfg.widthMm || 50, cfg.maxHeadWidthMm || 48);
+  const wPx = Math.max(160, Math.floor((printableWmm * dotsPerMm) / 8) * 8); // multiplo esatto di 8
+  const hPx = Math.max(120, Math.round((cfg.heightMm || 40) * dotsPerMm));
+
+  const canvas = document.createElement('canvas');
+  canvas.width = wPx;
+  canvas.height = hPx;
+  const ctx = canvas.getContext('2d', { willReadFrequently: true });
+  ctx.fillStyle = '#FFFFFF';
+  ctx.fillRect(0, 0, wPx, hPx);
+  ctx.imageSmoothingEnabled = false;
+  return { canvas, ctx, w: wPx, h: hPx };
+}
+
+function renderFoodLabelToCanvas(lbl, venueName, customCfg = null) {
+  const cfg = customCfg || getClabelConfig();
+  const { canvas, ctx, w, h } = _createLabelCanvas(cfg);
+  const pad = 10;
+  const innerW = w - pad * 2;
+  const scale = h / 320; // 320px = 40mm di riferimento
+
+  // Bordo esterno nitido
+  ctx.strokeStyle = '#000000';
+  ctx.lineWidth = 3;
+  ctx.strokeRect(4, 4, w - 8, h - 8);
+
+  // 1. Intestazione: Locale + Lotto Interno
+  let y = Math.round(14 * scale) + 12;
+  ctx.fillStyle = '#000000';
+  ctx.font = `bold ${Math.round(14 * scale)}px Arial, Helvetica, sans-serif`;
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'middle';
+  const venueShort = String(venueName || 'HACCP OK').toUpperCase();
+  ctx.fillText(venueShort.slice(0, 22), pad + 4, y);
+
+  ctx.textAlign = 'right';
+  ctx.font = `900 ${Math.round(15 * scale)}px "Courier New", monospace`;
+  ctx.fillText(String(lbl.lotto_interno || ''), w - pad - 4, y);
+
+  // Linea separazione intestazione
+  y += Math.round(13 * scale);
+  ctx.fillRect(pad, y, innerW, 2);
+
+  // 2. Nome Prodotto (grande, grassetto, max 2 righe con auto-ridimensionamento)
+  const prodText = String(lbl.prodotto_nome || lbl.prodotto || 'PRODOTTO HACCP').toUpperCase();
+  let prodFontSize = Math.round(25 * scale);
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'top';
+  ctx.font = `900 ${prodFontSize}px Arial, Helvetica, sans-serif`;
+  let prodLines = _wrapCanvasText(ctx, prodText, innerW - 8, 2);
+  if (prodLines.length >= 2 && prodText.length > 26) {
+    prodFontSize = Math.round(20 * scale);
+    ctx.font = `900 ${prodFontSize}px Arial, Helvetica, sans-serif`;
+    prodLines = _wrapCanvasText(ctx, prodText, innerW - 8, 2);
+  }
+
+  y += Math.round(10 * scale);
+  prodLines.forEach((line) => {
+    ctx.fillText(line, pad + 4, y);
+    y += Math.round((prodFontSize + 4));
+  });
+
+  // 3. Operatore + Pezzo X/Y
+  const middleY = Math.max(y + Math.round(6 * scale), Math.round(h * 0.49));
+  ctx.font = `bold ${Math.round(14 * scale)}px Arial, Helvetica, sans-serif`;
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'middle';
+  const prepBy = `PREP: ${String(lbl.preparato_da || '-').slice(0, 18)}`;
+  ctx.fillText(prepBy, pad + 4, middleY);
+
+  // Pillola Pezzo (es. PZ 1/4)
+  const pzLabel = lbl.numero_pezzi
+    ? `PZ ${lbl.numero_pezzo || 1}/${lbl.numero_pezzi}`
+    : String(lbl.pezzo_label || 'PZ 1/1').replace(/Pezzo\s+/i, 'PZ ').replace(/\s+di\s+/i, '/');
+  ctx.font = `900 ${Math.round(14 * scale)}px "Courier New", monospace`;
+  const pzW = Math.min(125, ctx.measureText(pzLabel).width + 14);
+  const pzH = Math.round(22 * scale);
+  ctx.strokeStyle = '#000000';
+  ctx.lineWidth = 2;
+  ctx.strokeRect(w - pad - pzW - 2, middleY - pzH / 2, pzW, pzH);
+  ctx.textAlign = 'center';
+  ctx.fillText(pzLabel, w - pad - pzW / 2 - 2, middleY + 1);
+
+  // Lotto originale (se presente)
+  if (lbl.lotto_originale) {
+    const lotOrigY = middleY + Math.round(22 * scale);
+    ctx.textAlign = 'left';
+    ctx.font = `bold ${Math.round(13 * scale)}px "Courier New", monospace`;
+    ctx.fillText(`LOTTO ORIG.: ${String(lbl.lotto_originale).slice(0, 22)}`, pad + 4, lotOrigY);
+  }
+
+  // 4. Footer Date: Preparazione + Barra Nera Invertita SCADENZA
+  const scadBarH = Math.round(34 * scale);
+  const scadBarY = h - pad - scadBarH - 2;
+  const prepRowY = scadBarY - Math.round(22 * scale);
+
+  // Riga tratteggiata sopra le date
+  ctx.save();
+  ctx.setLineDash([5, 4]);
+  ctx.beginPath();
+  ctx.moveTo(pad, prepRowY - Math.round(12 * scale));
+  ctx.lineTo(w - pad, prepRowY - Math.round(12 * scale));
+  ctx.lineWidth = 2;
+  ctx.strokeStyle = '#000000';
+  ctx.stroke();
+  ctx.restore();
+
+  const prepFmt = typeof formatDisplayDateTime === 'function' ? formatDisplayDateTime(lbl.data_preparazione) : String(lbl.data_preparazione || '');
+  const expFmt = typeof formatDisplayDateTime === 'function' ? formatDisplayDateTime(lbl.data_scadenza) : String(lbl.data_scadenza || '');
+
+  ctx.fillStyle = '#000000';
+  ctx.textBaseline = 'middle';
+  ctx.textAlign = 'left';
+  ctx.font = `bold ${Math.round(14 * scale)}px Arial, Helvetica, sans-serif`;
+  ctx.fillText('PREPARAZIONE:', pad + 4, prepRowY);
+  ctx.textAlign = 'right';
+  ctx.font = `900 ${Math.round(15 * scale)}px "Courier New", monospace`;
+  ctx.fillText(prepFmt, w - pad - 4, prepRowY);
+
+  // Barra nera ad altissimo contrasto per SCADENZA
+  ctx.fillStyle = '#000000';
+  ctx.fillRect(pad, scadBarY, innerW, scadBarH);
+
+  ctx.fillStyle = '#FFFFFF';
+  ctx.textAlign = 'left';
+  ctx.font = `900 ${Math.round(15 * scale)}px Arial, Helvetica, sans-serif`;
+  ctx.fillText('SCADENZA:', pad + 8, scadBarY + scadBarH / 2 + 1);
+  ctx.textAlign = 'right';
+  ctx.font = `900 ${Math.round(17 * scale)}px "Courier New", monospace`;
+  ctx.fillText(expFmt, w - pad - 8, scadBarY + scadBarH / 2 + 1);
+
+  return canvas;
+}
+
+function renderFurnitureLabelToCanvas(item, venueName, areaTag = 'HACCP', customCfg = null) {
+  const cfg = customCfg || getClabelConfig();
+  const { canvas, ctx, w, h } = _createLabelCanvas(cfg);
+  const pad = 10;
+  const innerW = w - pad * 2;
+  const scale = h / 320;
+
+  // Bordo esterno
+  ctx.strokeStyle = '#000000';
+  ctx.lineWidth = 4;
+  ctx.strokeRect(4, 4, w - 8, h - 8);
+
+  // 1. Intestazione: Locale + Tag Area invertito
+  let y = Math.round(16 * scale) + 12;
+  ctx.fillStyle = '#000000';
+  ctx.font = `900 ${Math.round(14 * scale)}px Arial, Helvetica, sans-serif`;
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(String(venueName || 'HACCP OK').toUpperCase().slice(0, 20), pad + 4, y);
+
+  const tagTxt = String(areaTag || 'HACCP').toUpperCase().slice(0, 14);
+  ctx.font = `900 ${Math.round(12 * scale)}px Arial, Helvetica, sans-serif`;
+  const tagW = Math.min(130, ctx.measureText(tagTxt).width + 14);
+  const tagH = Math.round(22 * scale);
+  ctx.fillStyle = '#000000';
+  ctx.fillRect(w - pad - tagW - 2, y - tagH / 2, tagW, tagH);
+  ctx.fillStyle = '#FFFFFF';
+  ctx.textAlign = 'center';
+  ctx.fillText(tagTxt, w - pad - tagW / 2 - 2, y + 1);
+
+  // Linea intestazione
+  y += Math.round(15 * scale);
+  ctx.fillStyle = '#000000';
+  ctx.fillRect(pad, y, innerW, 2);
+
+  // 2. Corpo centrale: Box Codice Grande (M1 / MB1) + Nome Mobile
+  const bodyTop = y + Math.round(16 * scale);
+  const footerH = Math.round(36 * scale);
+  const bodyH = (h - pad - footerH - 12) - bodyTop;
+
+  const codeStr = String(item.codice || 'M1').toUpperCase();
+  const codeBoxW = Math.round(Math.min(124, Math.max(94, codeStr.length * 34)));
+  const codeBoxH = Math.min(Math.round(92 * scale), bodyH);
+  const codeBoxY = bodyTop + Math.max(0, Math.round((bodyH - codeBoxH) / 2));
+
+  ctx.strokeStyle = '#000000';
+  ctx.lineWidth = 4;
+  ctx.strokeRect(pad + 4, codeBoxY, codeBoxW, codeBoxH);
+
+  ctx.fillStyle = '#000000';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  const codeFontPx = codeStr.length >= 4 ? Math.round(30 * scale) : Math.round(42 * scale);
+  ctx.font = `900 ${codeFontPx}px "Courier New", monospace`;
+  ctx.fillText(codeStr, pad + 4 + codeBoxW / 2, codeBoxY + codeBoxH / 2 + 2);
+
+  // Colonna destra: nome mobile
+  const rightX = pad + codeBoxW + 16;
+  const rightW = w - pad - rightX - 4;
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'top';
+  ctx.font = `bold ${Math.round(12 * scale)}px Arial, Helvetica, sans-serif`;
+  ctx.fillText('PIANO / MOBILE:', rightX, codeBoxY);
+
+  const nomeStr = String(item.nome || '').toUpperCase();
+  const nameFont = nomeStr.length > 26 ? Math.round(17 * scale) : Math.round(21 * scale);
+  ctx.font = `900 ${nameFont}px Arial, Helvetica, sans-serif`;
+  const nameLines = _wrapCanvasText(ctx, nomeStr, rightW, 3);
+  let ny = codeBoxY + Math.round(18 * scale);
+  nameLines.forEach(line => {
+    ctx.fillText(line, rightX, ny);
+    ny += nameFont + 3;
+  });
+
+  // 3. Footer pulizia 7 giorni
+  const footerY = h - pad - footerH;
+  ctx.fillStyle = '#000000';
+  ctx.fillRect(pad, footerY, innerW, footerH);
+  ctx.fillStyle = '#FFFFFF';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.font = `900 ${Math.round(13 * scale)}px Arial, Helvetica, sans-serif`;
+  ctx.fillText('PULIZIA OBBLIGATORIA OGNI 7 GIORNI', w / 2, footerY + footerH / 2 + 1);
+
+  return canvas;
+}
+
+// ============================================================================
+// ENCODER BINARI TSPL (CLABEL CT221D) & ESC/POS
+// ============================================================================
+function _concatUint8Arrays(arrays) {
+  const total = arrays.reduce((sum, a) => sum + a.length, 0);
+  const out = new Uint8Array(total);
+  let pos = 0;
+  for (const a of arrays) {
+    out.set(a, pos);
+    pos += a.length;
+  }
+  return out;
+}
+
+function buildTsplBitmapPayload(canvas, customCfg = null) {
+  const cfg = customCfg || getClabelConfig();
+  const w = canvas.width;
+  const h = canvas.height;
+  const widthBytes = Math.ceil(w / 8);
+  const ctx = canvas.getContext('2d', { willReadFrequently: true });
+  const imgData = ctx.getImageData(0, 0, w, h).data;
+
+  // In TSPL BITMAP mode 0: bit 0 = punto NERO, bit 1 = BIANCO (salvo invertBitmap)
+  const bitmap = new Uint8Array(widthBytes * h);
+  bitmap.fill(cfg.invertBitmap ? 0x00 : 0xFF);
+
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const idx = (y * w + x) * 4;
+      const lum = imgData[idx] * 0.299 + imgData[idx + 1] * 0.587 + imgData[idx + 2] * 0.114;
+      const isBlack = lum < 175;
+      if (isBlack) {
+        const byteIndex = y * widthBytes + (x >> 3);
+        const bitMask = 0x80 >> (x & 7);
+        if (cfg.invertBitmap) {
+          bitmap[byteIndex] |= bitMask;
+        } else {
+          bitmap[byteIndex] &= ~bitMask;
+        }
+      }
+    }
+  }
+
+  const encoder = new TextEncoder();
+  const xDots = Math.max(0, Math.round((cfg.offsetX || 0) * 8));
+  const yDots = Math.max(0, Math.round((cfg.offsetY || 0) * 8));
+
+  const headerStr = [
+    `SIZE ${cfg.widthMm} mm,${cfg.heightMm} mm`,
+    `GAP ${cfg.gapMm} mm,0 mm`,
+    `SPEED 4`,
+    `DENSITY ${cfg.density}`,
+    `DIRECTION ${cfg.direction}`,
+    `REFERENCE 0,0`,
+    `CLS`,
+    `BITMAP ${xDots},${yDots},${widthBytes},${h},0,`
+  ].join('\r\n');
+
+  const footerStr = `\r\nPRINT 1,1\r\n`;
+
+  return _concatUint8Arrays([
+    encoder.encode(headerStr),
+    bitmap,
+    encoder.encode(footerStr)
+  ]);
+}
+
+function buildEscPosRasterPayload(canvas, customCfg = null) {
+  const cfg = customCfg || getClabelConfig();
+  const w = canvas.width;
+  const h = canvas.height;
+  const widthBytes = Math.ceil(w / 8);
+  const ctx = canvas.getContext('2d', { willReadFrequently: true });
+  const imgData = ctx.getImageData(0, 0, w, h).data;
+
+  // In ESC/POS GS v 0: bit 1 = punto NERO, bit 0 = BIANCO
+  const bitmap = new Uint8Array(widthBytes * h);
+  bitmap.fill(cfg.invertBitmap ? 0xFF : 0x00);
+
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const idx = (y * w + x) * 4;
+      const lum = imgData[idx] * 0.299 + imgData[idx + 1] * 0.587 + imgData[idx + 2] * 0.114;
+      if (lum < 175) {
+        const byteIndex = y * widthBytes + (x >> 3);
+        const bitMask = 0x80 >> (x & 7);
+        if (cfg.invertBitmap) bitmap[byteIndex] &= ~bitMask;
+        else bitmap[byteIndex] |= bitMask;
+      }
+    }
+  }
+
+  const initCmd = new Uint8Array([0x1B, 0x40]); // ESC @
+  const gsV0 = new Uint8Array([
+    0x1D, 0x76, 0x30, 0x00,
+    widthBytes & 0xFF, (widthBytes >> 8) & 0xFF,
+    h & 0xFF, (h >> 8) & 0xFF
+  ]);
+  const feedCmd = new Uint8Array([0x1B, 0x64, 0x03]); // ESC d 3
+
+  return _concatUint8Arrays([initCmd, gsV0, bitmap, feedCmd]);
+}
+
+async function printCanvasesViaClabelBluetooth(canvases, customCfg = null) {
+  const cfg = customCfg || getClabelConfig();
+  if (!canvases || canvases.length === 0) return false;
+  if (clabelState.isPrinting) {
+    if (typeof showToast === 'function') showToast('Stampa già in corso sulla Clabel CT221D...', 'info');
+    return true;
+  }
+
+  if (!isClabelConnected()) {
+    const ok = await connectClabelBluetooth();
+    if (!ok) return false;
+  }
+
+  clabelState.isPrinting = true;
+  try {
+    for (let i = 0; i < canvases.length; i++) {
+      if (typeof showToast === 'function' && (canvases.length > 1 || i === 0)) {
+        showToast(
+          canvases.length > 1
+            ? `Stampa Bluetooth CT221D: etichetta ${i + 1} di ${canvases.length}...`
+            : `Invio etichetta ${cfg.widthMm}×${cfg.heightMm} mm alla Clabel CT221D...`,
+          'info'
+        );
+      }
+      const payload = cfg.protocol === 'ESCPOS'
+        ? buildEscPosRasterPayload(canvases[i], cfg)
+        : buildTsplBitmapPayload(canvases[i], cfg);
+
+      await _writeBlePayload(payload);
+      if (i < canvases.length - 1) {
+        await _sleepMs(350); // breve pausa tra un'etichetta e la successiva
+      }
+    }
+    if (typeof showToast === 'function') {
+      showToast(
+        canvases.length > 1
+          ? `Stampate ${canvases.length} etichette su Clabel CT221D!`
+          : 'Etichetta inviata alla Clabel CT221D!',
+        'success'
+      );
+    }
+    return true;
+  } catch (err) {
+    console.error('Errore stampa Bluetooth Clabel CT221D:', err);
+    if (typeof showToast === 'function') {
+      showToast(`Errore stampa Bluetooth: ${err.message || 'verifica connessione stampante'}`, 'error');
+    }
+    return false;
+  } finally {
+    clabelState.isPrinting = false;
+  }
+}
+
+// ============================================================================
+// UI BARRA STATO & MODALE CONFIGURAZIONE CLABEL CT221D
+// ============================================================================
+function updateClabelStatusBadges() {
+  const cfg = getClabelConfig();
+  const connected = isClabelConnected();
+  const btSupported = isWebBluetoothSupported();
+  const devName = clabelState.device ? (clabelState.device.name || 'Clabel CT221D') : 'Clabel CT221D';
+
+  const statusHtml = connected
+    ? `<span class="inline-flex items-center space-x-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-300">
+         <span class="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
+         <span>${escapeHtml(devName)} connessa (${cfg.widthMm}×${cfg.heightMm}mm • ${cfg.protocol})</span>
+       </span>`
+    : (cfg.protocol === 'BROWSER'
+        ? `<span class="inline-flex items-center space-x-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold bg-slate-100 text-slate-700 border border-slate-300">
+             <span>🖨️ Modalità Browser / USB (${cfg.widthMm}×${cfg.heightMm}mm)</span>
+           </span>`
+        : `<span class="inline-flex items-center space-x-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold bg-amber-100 text-amber-900 border border-amber-300">
+             <span>🔵 Clabel CT221D non collegata (${cfg.widthMm}×${cfg.heightMm}mm)</span>
+           </span>`);
+
+  document.querySelectorAll('.clabel-status-slot').forEach(el => {
+    el.innerHTML = statusHtml;
+  });
+
+  document.querySelectorAll('.clabel-btn-connect').forEach(btn => {
+    if (connected) {
+      btn.classList.add('hidden');
+    } else {
+      btn.classList.remove('hidden');
+      if (!btSupported) {
+        btn.title = 'Web Bluetooth richiede Chrome su Android o PC';
+      }
+    }
+  });
+
+  document.querySelectorAll('.clabel-btn-disconnect').forEach(btn => {
+    if (connected) btn.classList.remove('hidden');
+    else btn.classList.add('hidden');
+  });
+
+  // Aggiorna info diagnostica nella modale impostazioni
+  const diagEl = document.getElementById('clabel-diag-info');
+  if (diagEl) {
+    if (connected) {
+      diagEl.innerHTML = `<strong>Connessa:</strong> ${escapeHtml(devName)}<br><span class="font-mono text-[10px] text-slate-500">Service: ${escapeHtml(clabelState.serviceUuid || '-')} | Char: ${escapeHtml(clabelState.charUuid || '-')}</span>`;
+    } else if (!btSupported) {
+      diagEl.innerHTML = `<span class="text-amber-800">Questo browser non supporta Web Bluetooth (usa <strong>Chrome su tablet/smartphone Android</strong> per la stampa Bluetooth diretta, oppure seleziona <em>Stampa Browser / USB</em>).</span>`;
+    } else {
+      diagEl.innerHTML = `<span class="text-slate-600">Web Bluetooth pronto su questo dispositivo. Accendi la <strong>Clabel CT221D</strong> e clicca <em>Collega Bluetooth</em>.</span>`;
+    }
+  }
+}
+
+function openClabelSettingsModal() {
+  const cfg = getClabelConfig();
+  const setVal = (id, v) => {
+    const el = document.getElementById(id);
+    if (el) el.value = String(v);
+  };
+  setVal('clabel-cfg-width', cfg.widthMm);
+  setVal('clabel-cfg-height', cfg.heightMm);
+  setVal('clabel-cfg-gap', cfg.gapMm);
+  setVal('clabel-cfg-protocol', cfg.protocol);
+  setVal('clabel-cfg-density', cfg.density);
+  setVal('clabel-cfg-direction', cfg.direction);
+  setVal('clabel-cfg-offset-x', cfg.offsetX);
+  setVal('clabel-cfg-offset-y', cfg.offsetY);
+
+  const invEl = document.getElementById('clabel-cfg-invert');
+  if (invEl) invEl.checked = Boolean(cfg.invertBitmap);
+
+  const densLbl = document.getElementById('clabel-cfg-density-val');
+  if (densLbl) densLbl.textContent = String(cfg.density);
+
+  updateClabelStatusBadges();
+  refreshClabelModalPreview();
+  if (typeof openModal === 'function') openModal('modal-clabel-printer');
+}
+
+function applyClabelSizePreset(wMm, hMm) {
+  const wEl = document.getElementById('clabel-cfg-width');
+  const hEl = document.getElementById('clabel-cfg-height');
+  if (wEl) wEl.value = String(wMm);
+  if (hEl) hEl.value = String(hMm);
+  saveClabelSettingsFromModal(false);
+}
+
+function _readClabelSettingsFromModal() {
+  return {
+    widthMm: parseInt(document.getElementById('clabel-cfg-width')?.value || '50', 10) || 50,
+    heightMm: parseInt(document.getElementById('clabel-cfg-height')?.value || '40', 10) || 40,
+    gapMm: parseInt(document.getElementById('clabel-cfg-gap')?.value ?? '2', 10),
+    protocol: document.getElementById('clabel-cfg-protocol')?.value || 'TSPL',
+    density: parseInt(document.getElementById('clabel-cfg-density')?.value || '10', 10) || 10,
+    direction: parseInt(document.getElementById('clabel-cfg-direction')?.value || '1', 10),
+    offsetX: parseInt(document.getElementById('clabel-cfg-offset-x')?.value || '0', 10) || 0,
+    offsetY: parseInt(document.getElementById('clabel-cfg-offset-y')?.value || '0', 10) || 0,
+    invertBitmap: Boolean(document.getElementById('clabel-cfg-invert')?.checked)
+  };
+}
+
+function saveClabelSettingsFromModal(showFeedback = true) {
+  const cfg = saveClabelConfig(_readClabelSettingsFromModal());
+  const densLbl = document.getElementById('clabel-cfg-density-val');
+  if (densLbl) densLbl.textContent = String(cfg.density);
+  refreshClabelModalPreview();
+  if (showFeedback && typeof showToast === 'function') {
+    showToast(`Impostazioni Clabel CT221D salvate (${cfg.widthMm}×${cfg.heightMm} mm • ${cfg.protocol}).`, 'success');
+  }
+}
+
+function _buildTestFoodLabelObj(cfg) {
+  const venueName = (typeof activeVenueId !== 'undefined' && activeVenueId === 2)
+    ? 'Cafè L’Incontro – Pergine'
+    : 'Krügel – Lavis';
+  const now = new Date();
+  const exp = new Date(now.getTime() + 48 * 3600 * 1000);
+  return {
+    venue_name: venueName,
+    prodotto_nome: 'SUGO AL POMODORO FRESCO',
+    preparato_da: (typeof currentUser !== 'undefined' && currentUser) ? (currentUser.full_name || currentUser.username) : 'Operatore',
+    lotto_originale: 'LOT-TEST-01',
+    lotto_interno: (typeof activeVenueId !== 'undefined' && activeVenueId === 2) ? 'PER-PROVA' : 'LAV-PROVA',
+    numero_pezzo: 1,
+    numero_pezzi: 1,
+    pezzo_label: 'Pezzo 1 di 1',
+    data_preparazione: now.toISOString(),
+    data_scadenza: exp.toISOString(),
+    formato_larghezza_mm: cfg.widthMm,
+    formato_altezza_mm: cfg.heightMm
+  };
+}
+
+function refreshClabelModalPreview() {
+  const host = document.getElementById('clabel-canvas-preview-host');
+  if (!host) return;
+  const cfg = _readClabelSettingsFromModal();
+  const sample = _buildTestFoodLabelObj(cfg);
+  const canvas = renderFoodLabelToCanvas(sample, sample.venue_name, cfg);
+  canvas.style.width = '100%';
+  canvas.style.maxWidth = '280px';
+  canvas.style.height = 'auto';
+  canvas.style.borderRadius = '4px';
+  canvas.style.boxShadow = '0 4px 12px rgba(0,0,0,0.12)';
+  host.innerHTML = '';
+  host.appendChild(canvas);
+}
+
+async function testPrintClabelFromModal() {
+  const cfg = saveClabelConfig(_readClabelSettingsFromModal());
+  const sample = _buildTestFoodLabelObj(cfg);
+  if (cfg.protocol === 'BROWSER') {
+    if (typeof printLabelsBatch === 'function') printLabelsBatch([sample], true);
+    return;
+  }
+  const canvas = renderFoodLabelToCanvas(sample, sample.venue_name, cfg);
+  await printCanvasesViaClabelBluetooth([canvas], cfg);
+}
+
+function downloadClabelTestPng() {
+  const cfg = saveClabelConfig(_readClabelSettingsFromModal());
+  const sample = _buildTestFoodLabelObj(cfg);
+  const canvas = renderFoodLabelToCanvas(sample, sample.venue_name, cfg);
+  const a = document.createElement('a');
+  a.href = canvas.toDataURL('image/png');
+  a.download = `Etichetta_CT221D_${cfg.widthMm}x${cfg.heightMm}mm.png`;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  if (typeof showToast === 'function') {
+    showToast(`Immagine etichetta ${cfg.widthMm}×${cfg.heightMm} mm scaricata (pronta anche per app Clabel Trade).`, 'success');
+  }
+}
+
+document.addEventListener('DOMContentLoaded', () => {
+  const cfg = getClabelConfig();
+  const wEl = document.getElementById('label-width-mm');
+  const hEl = document.getElementById('label-height-mm');
+  if (wEl) wEl.value = String(cfg.widthMm);
+  if (hEl) hEl.value = String(cfg.heightMm);
+  updateClabelStatusBadges();
+});

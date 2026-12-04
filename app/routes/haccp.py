@@ -113,7 +113,7 @@ def create_and_save_label(req: LabelCreateRequest, user: dict = Depends(get_curr
         lotto_orig = "ORIGINALE"
 
     prod_name = (req.prodotto_nome or req.prodotto or "Prodotto Alimentare").strip()
-    w_mm = req.formato_larghezza_mm or req.larghezza_mm or 60
+    w_mm = req.formato_larghezza_mm or req.larghezza_mm or 50
     h_mm = req.formato_altezza_mm or req.altezza_mm or 40
 
     conn = get_db()
@@ -347,7 +347,7 @@ def get_label_for_reprint(label_id: int, user: dict = Depends(get_current_user))
     lbl = dict(row)
     verify_sede_permission(user, lbl["sede_id"], "haccp.labels.print")
     lbl["prodotto_nome"] = lbl.get("prodotto")
-    lbl["formato_larghezza_mm"] = lbl.get("larghezza_mm", 60)
+    lbl["formato_larghezza_mm"] = lbl.get("larghezza_mm", 50)
     lbl["formato_altezza_mm"] = lbl.get("altezza_mm", 40)
     lbl["numero_pezzo"] = lbl.get("numero_pezzo", 1)
     lbl["numero_pezzi"] = lbl.get("numero_pezzi", 1)
@@ -373,7 +373,7 @@ def get_lot_for_reprint(lot_id: int, user: dict = Depends(get_current_user)):
     for r in cursor.fetchall():
         d = dict(r)
         d["prodotto_nome"] = d["prodotto"]
-        d["formato_larghezza_mm"] = d.get("larghezza_mm", 60)
+        d["formato_larghezza_mm"] = d.get("larghezza_mm", 50)
         d["formato_altezza_mm"] = d.get("altezza_mm", 40)
         d["pezzo_label"] = f"Pezzo {d.get('numero_pezzo', 1)} di {d.get('numero_pezzi', 1)}"
         labels.append(d)
