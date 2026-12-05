@@ -4,9 +4,9 @@ from pydantic import BaseModel
 from typing import Optional
 from app.database import get_db
 from app.services.auth_service import (
-    verify_password, hash_password, create_session,
+    verify_password, hash_password, create_session, extend_session,
     revoke_session, get_current_user_from_token,
-    record_login_log, record_logout_log
+    record_login_log, record_logout_log, close_expired_non_admin_sessions
 )
 
 router = APIRouter(prefix="/api/auth", tags=["Autenticazione"])
@@ -32,10 +32,11 @@ def get_current_user(authorization: Optional[str] = Header(None)) -> dict:
 
     conn = get_db()
     user = get_current_user_from_token(conn, token)
-    conn.close()
-
     if not user:
+        close_expired_non_admin_sessions(conn)
+        conn.close()
         raise HTTPException(status_code=401, detail="Sessione scaduta o account disattivato. Riaccedi.")
+    conn.close()
     return user
 
 @router.post("/login")
@@ -67,9 +68,11 @@ def login(req: LoginRequest, request: Request):
         cursor.execute("UPDATE utenti SET password_plain = ? WHERE id = ?", (req.password, user["id"]))
         conn.commit()
 
-    # L'amministratore resta sempre connesso (sessione estesa); ogni accesso crea un token indipendente per consentire accessi simultanei da più dispositivi/utenti
-    days_valid = 365 if user.get("is_admin") else 7
-    token = create_session(conn, user["id"], days_valid=days_valid)
+    # L'amministratore resta sempre connesso (365 gg); gli utenti standard scadono lato server dopo 10 min + 15 sec (rinnovabili da conferma 'Rimani connesso')
+    if user.get("is_admin"):
+        token = create_session(conn, user["id"], days_valid=365)
+    else:
+        token = create_session(conn, user["id"], minutes_valid=10, extra_seconds=15)
 
     # Estrae IP reale (anche dietro proxy Railway) e User-Agent per il registro accessi
     forwarded_for = request.headers.get("x-forwarded-for") if request else None
@@ -105,6 +108,19 @@ def login(req: LoginRequest, request: Request):
 @router.get("/me")
 def get_me(user: dict = Depends(get_current_user)):
     return {"user": user}
+
+@router.post("/keep-alive")
+def keep_alive_session(
+    authorization: Optional[str] = Header(None),
+    user: dict = Depends(get_current_user)
+):
+    """Rinnova lato server la sessione di un utente standard per altri 10 minuti dopo conferma."""
+    if not user.get("is_admin") and authorization and authorization.startswith("Bearer "):
+        token = authorization[7:].strip()
+        conn = get_db()
+        extend_session(conn, token, minutes_valid=10, extra_seconds=15)
+        conn.close()
+    return {"success": True, "extended_minutes": 10}
 
 @router.post("/logout")
 def logout(

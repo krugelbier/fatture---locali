@@ -320,7 +320,7 @@ function startSessionTimeoutMonitor(resetDeadline = true) {
   }
 }
 
-function confirmStayLoggedIn() {
+async function confirmStayLoggedIn() {
   if (!currentUser || currentUser.is_admin) {
     closeModal('modal-session-timeout');
     return;
@@ -328,6 +328,12 @@ function confirmStayLoggedIn() {
   isSessionWarningOpen = false;
   sessionLogoutAt = null;
   closeModal('modal-session-timeout');
+  try {
+    await authFetch('/api/auth/keep-alive', { method: 'POST' });
+  } catch (e) {
+    // Se il token era già scaduto lato server, authFetch ha già gestito il 401
+    return;
+  }
   startSessionTimeoutMonitor(true);
   showToast('Sessione confermata e rinnovata per altri 10 minuti.', 'success');
 }

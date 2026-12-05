@@ -8,7 +8,8 @@ from fastapi.responses import FileResponse
 from fastapi.middleware.cors import CORSMiddleware
 from contextlib import asynccontextmanager
 
-from app.database import init_db
+from app.database import init_db, get_db
+from app.services.auth_service import close_expired_non_admin_sessions
 from backup import (
     create_backup,
     acquire_backup_lock,
@@ -63,6 +64,12 @@ async def schedule_daily_backup():
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     init_db()
+    try:
+        conn = get_db()
+        close_expired_non_admin_sessions(conn)
+        conn.close()
+    except Exception as e:
+        print(f"[Auth] Errore pulizia sessioni scadute all'avvio: {e}")
     backup_task = asyncio.create_task(schedule_daily_backup())
     yield
     backup_task.cancel()

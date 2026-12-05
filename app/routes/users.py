@@ -5,7 +5,7 @@ from pydantic import BaseModel
 from typing import List, Dict, Optional, Any, Union
 from app.database import get_db, ALL_PERMISSIONS
 from app.routes.auth import get_current_user
-from app.services.auth_service import hash_password, revoke_all_user_sessions, get_italy_now
+from app.services.auth_service import hash_password, revoke_all_user_sessions, get_italy_now, close_expired_non_admin_sessions
 
 router = APIRouter(prefix="/api/users", tags=["Gestione Utenti"])
 
@@ -107,6 +107,8 @@ def get_users_access_logs(
 ):
     """Restituisce i log di accesso e uscita degli utenti (riservato esclusivamente all'amministratore)."""
     conn = get_db()
+    # Chiude automaticamente eventuali sessioni non-admin scadute lato server (es. browser chiuso/standby > 10 min)
+    close_expired_non_admin_sessions(conn)
     cursor = conn.cursor()
 
     now_utc_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")

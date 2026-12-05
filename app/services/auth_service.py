@@ -27,10 +27,20 @@ def verify_password(password: str, stored_hash: str, salt: str) -> bool:
     computed_hash, _ = hash_password(password, salt)
     return secrets.compare_digest(computed_hash, stored_hash)
 
-def create_session(conn: sqlite3.Connection, user_id: int, days_valid: int = 7) -> str:
+def create_session(
+    conn: sqlite3.Connection,
+    user_id: int,
+    days_valid: int = 7,
+    minutes_valid: Optional[int] = None,
+    extra_seconds: int = 0
+) -> str:
     """Crea una nuova sessione e restituisce il token univoco"""
     token = secrets.token_urlsafe(32)
-    expires_at = (datetime.now() + timedelta(days=days_valid)).strftime("%Y-%m-%d %H:%M:%S")
+    if minutes_valid is not None:
+        delta = timedelta(minutes=minutes_valid, seconds=extra_seconds)
+    else:
+        delta = timedelta(days=days_valid, seconds=extra_seconds)
+    expires_at = (datetime.now() + delta).strftime("%Y-%m-%d %H:%M:%S")
     cursor = conn.cursor()
     cursor.execute("""
         INSERT INTO sessioni (token, utente_id, expires_at)
@@ -38,6 +48,97 @@ def create_session(conn: sqlite3.Connection, user_id: int, days_valid: int = 7) 
     """, (token, user_id, expires_at))
     conn.commit()
     return token
+
+
+def extend_session(
+    conn: sqlite3.Connection,
+    token: str,
+    minutes_valid: int = 10,
+    extra_seconds: int = 15
+) -> Optional[str]:
+    """Rinnova la scadenza lato server di una sessione attiva (es. dopo conferma 'Rimani connesso')."""
+    if not token:
+        return None
+    new_exp = (datetime.now() + timedelta(minutes=minutes_valid, seconds=extra_seconds)).strftime("%Y-%m-%d %H:%M:%S")
+    cursor = conn.cursor()
+    cursor.execute("UPDATE sessioni SET expires_at = ? WHERE token = ?", (new_exp, token))
+    conn.commit()
+    return new_exp
+
+
+def close_expired_non_admin_sessions(conn: sqlite3.Connection) -> int:
+    """
+    Chiude automaticamente lato server tutte le sessioni non-admin scadute (anche se l'utente ha chiuso
+    il browser o spento lo schermo del tablet/smartphone senza inviare /api/auth/logout),
+    aggiornando l'orario di uscita nel registro log_accessi_utenti e ripulendo sessioni.
+    Gli account amministratore (is_admin = 1) restano sempre connessi e non vengono mai toccati.
+    """
+    now_srv = datetime.now()
+    now_it = get_italy_now()
+    tz_offset = now_it - now_srv
+
+    cursor = conn.cursor()
+    cursor.execute("""
+        SELECT l.id, l.session_token, l.login_at, s.expires_at AS sess_exp
+        FROM log_accessi_utenti l
+        LEFT JOIN sessioni s ON l.session_token = s.token
+        WHERE l.is_admin = 0 AND l.logout_at IS NULL
+    """)
+    open_rows = cursor.fetchall()
+    closed_count = 0
+
+    for row in open_rows:
+        log_id = row["id"]
+        tok = row["session_token"]
+        login_str = str(row["login_at"] or "")[:19]
+        sess_exp_str = str(row["sess_exp"] or "")[:19] if row["sess_exp"] else None
+
+        try:
+            login_dt_it = datetime.strptime(login_str, "%Y-%m-%d %H:%M:%S")
+        except Exception:
+            login_dt_it = now_it
+
+        should_close = False
+        logout_dt_it = now_it
+
+        if not sess_exp_str:
+            # Sessione già rimossa dalla tabella sessioni ma log rimasto aperto
+            should_close = True
+            est = login_dt_it + timedelta(minutes=10, seconds=10)
+            logout_dt_it = est if est <= now_it else now_it
+        else:
+            try:
+                exp_srv = datetime.strptime(sess_exp_str, "%Y-%m-%d %H:%M:%S")
+                if exp_srv <= now_srv:
+                    # Sessione regolarmente scaduta lato server dopo i 10 minuti (+ grazia)
+                    should_close = True
+                    logout_dt_it = exp_srv + tz_offset
+                elif exp_srv > now_srv + timedelta(minutes=20) and (now_it - login_dt_it) >= timedelta(minutes=10, seconds=15):
+                    # Vecchia sessione legacy (pre-aggiornamento con scadenza 7 giorni): chiude a login + 10m10s
+                    should_close = True
+                    logout_dt_it = login_dt_it + timedelta(minutes=10, seconds=10)
+            except Exception:
+                pass
+
+        if should_close:
+            if logout_dt_it < login_dt_it:
+                logout_dt_it = login_dt_it
+            if logout_dt_it > now_it:
+                logout_dt_it = now_it
+            cursor.execute("""
+                UPDATE log_accessi_utenti
+                SET logout_at = ?, logout_reason = 'TIMEOUT_10MIN'
+                WHERE id = ? AND logout_at IS NULL
+            """, (logout_dt_it.strftime("%Y-%m-%d %H:%M:%S"), log_id))
+            if tok:
+                cursor.execute("DELETE FROM sessioni WHERE token = ?", (tok,))
+            closed_count += 1
+
+    # Pulizia di eventuali token scaduti residui in sessioni
+    cursor.execute("DELETE FROM sessioni WHERE expires_at <= ?", (now_srv.strftime("%Y-%m-%d %H:%M:%S"),))
+    if closed_count > 0 or cursor.rowcount > 0:
+        conn.commit()
+    return closed_count
 
 def get_italy_now() -> datetime:
     """Restituisce data/ora locale italiana (Europe/Rome, CET/CEST) indipendentemente dal fuso del server."""
