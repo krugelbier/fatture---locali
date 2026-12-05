@@ -1285,30 +1285,29 @@ async function printLabelsBatch(labels, forceBrowserPrint = false) {
 
     div.innerHTML = `
       <div>
-        <div style="font-size: 6.5pt; font-weight: 800; text-transform: uppercase; border-bottom: 1px solid #000; padding-bottom: 0.6mm; display: flex; justify-content: space-between; align-items: center;">
-          <span>${escapeHtml(venueName)}</span>
-          <span style="font-family: monospace; font-size: 7pt; font-weight: 900;">${escapeHtml(lbl.lotto_interno || '')}</span>
+        <div style="font-size: 7.5pt; font-weight: 900; text-transform: uppercase; border-bottom: 1.5px solid #000; padding-bottom: 0.4mm; display: flex; justify-content: space-between; align-items: center;">
+          <span>${escapeHtml(venueName.includes('Krügel') ? 'KRÜGEL' : (venueName.includes('Incontro') ? "L'INCONTRO" : venueName))}</span>
+          <span style="font-size: 8pt; font-weight: 900;">${escapeHtml(lbl.lotto_interno || '')}</span>
         </div>
-        <div style="font-size: 10pt; font-weight: 900; line-height: 1.12; margin-top: 1.2mm; text-transform: uppercase; word-break: break-word;">
+        <div style="font-size: 13pt; font-weight: 900; line-height: 1.05; margin-top: 1mm; text-align: center; text-transform: uppercase; word-break: break-word;">
           ${escapeHtml(lbl.prodotto_nome || lbl.prodotto)}
         </div>
-        <div style="font-size: 6.8pt; margin-top: 1mm; display: flex; justify-content: space-between; align-items: center;">
-          <span>PREP: <strong>${escapeHtml(lbl.preparato_da)}</strong></span>
-          <strong style="font-size: 7pt; border: 1px solid #000; padding: 0.3mm 1.2mm;">${escapeHtml(pezzoTxt)}</strong>
+        <div style="font-size: 8pt; font-weight: 800; margin-top: 0.8mm; display: flex; justify-content: space-between; align-items: center;">
+          <span>OP: ${escapeHtml(lbl.preparato_da)}</span>
+          <strong style="font-size: 8pt; border: 1.5px solid #000; padding: 0.2mm 1.2mm;">${escapeHtml(pezzoTxt)}</strong>
         </div>
         ${lbl.lotto_originale ? `
-        <div style="font-size: 6.5pt; margin-top: 0.6mm; color: #111;">
-          LOTTO ORIG.: <span style="font-family: monospace; font-weight: bold;">${escapeHtml(lbl.lotto_originale)}</span>
+        <div style="font-size: 7.5pt; font-weight: 800; margin-top: 0.4mm; color: #000;">
+          LOT.ORIG: ${escapeHtml(lbl.lotto_originale)}
         </div>` : ''}
       </div>
-      <div style="border-top: 1px dashed #000; padding-top: 0.8mm; font-size: 7pt; margin-top: 1mm;">
-        <div style="display: flex; justify-content: space-between;">
-          <span>PREPARAZIONE:</span>
-          <strong style="font-family: monospace;">${formatDisplayDateTime(lbl.data_preparazione)}</strong>
+      <div style="border-top: 1.5px dashed #000; padding-top: 0.6mm; margin-top: 0.6mm; text-align: center;">
+        <div style="font-size: 8.5pt; font-weight: 900;">
+          PREP: ${formatDisplayDateTime(lbl.data_preparazione)}
         </div>
-        <div style="display: flex; justify-content: space-between; margin-top: 0.8mm; padding: 0.6mm 1.2mm; background: #fff; color: #000; border: 1.5px solid #000; font-size: 7.8pt;">
-          <span style="font-weight: 900;">SCADENZA:</span>
-          <strong style="font-family: monospace; font-weight: 900;">${formatDisplayDateTime(lbl.data_scadenza)}</strong>
+        <div style="margin-top: 0.6mm; padding: 0.6mm 1mm; background: #fff; color: #000; border: 1.8px solid #000;">
+          <div style="font-size: 6pt; font-weight: 900; line-height: 1;">SCADENZA</div>
+          <div style="font-size: 12.5pt; font-weight: 900; line-height: 1.1;">${formatDisplayDateTime(lbl.data_scadenza)}</div>
         </div>
       </div>
     `;
@@ -5090,9 +5089,23 @@ function renderUsersTable() {
       ? `<span class="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-100 text-emerald-800">Attivo</span>`
       : `<span class="px-2 py-0.5 rounded text-[10px] font-bold bg-rose-100 text-rose-800">Disattivato</span>`;
 
+    const hasPw = Boolean(u.password_visible);
+    const pwCellHtml = hasPw
+      ? `<div class="inline-flex items-center space-x-1.5">
+           <span id="user-pw-text-${u.id}" data-revealed="0" class="font-mono text-xs font-bold text-slate-800 bg-slate-100 px-2 py-0.5 rounded border border-slate-200 select-all">••••••••</span>
+           <button type="button" onclick="toggleUserRowPassword(${u.id})" class="p-1 rounded hover:bg-slate-200 text-slate-500 hover:text-slate-900 cursor-pointer" title="Mostra / Nascondi password">
+             <i data-lucide="eye" class="w-3.5 h-3.5"></i>
+           </button>
+           <button type="button" onclick="copyUserRowPassword(${u.id})" class="p-1 rounded hover:bg-amber-100 text-slate-400 hover:text-amber-700 cursor-pointer" title="Copia password">
+             <i data-lucide="copy" class="w-3.5 h-3.5"></i>
+           </button>
+         </div>`
+      : `<span class="text-[11px] text-slate-400 italic" title="Password salvata in formato cifrato prima dell'aggiornamento: sarà visibile al prossimo accesso dell'utente oppure reimpostandola da Modifica">Non ancora registrata in chiaro</span>`;
+
     tr.innerHTML = `
-      <td class="py-2.5 px-3 font-mono font-bold text-slate-900">${u.username}</td>
-      <td class="py-2.5 px-3 font-semibold text-slate-800">${u.full_name}</td>
+      <td class="py-2.5 px-3 font-mono font-bold text-slate-900">${escapeHtml(u.username)}</td>
+      <td class="py-2.5 px-3 font-semibold text-slate-800">${escapeHtml(u.full_name)}</td>
+      <td class="py-2.5 px-3">${pwCellHtml}</td>
       <td class="py-2.5 px-3">
         ${u.is_admin ? '<span class="px-2 py-0.5 rounded text-[10px] font-bold bg-purple-100 text-purple-800">Amministratore</span>' : '<span class="text-slate-600">Standard</span>'}
       </td>
@@ -5100,11 +5113,11 @@ function renderUsersTable() {
       <td class="py-2.5 px-3 text-center">${statusBadge}</td>
       <td class="py-2.5 px-3 text-right">
         <div class="inline-flex space-x-1">
-          <button onclick="openEditUserForm(${u.id})" class="px-2 py-1 rounded text-xs font-semibold text-indigo-600 hover:bg-indigo-50 border border-indigo-200">
+          <button onclick="openEditUserForm(${u.id})" class="px-2 py-1 rounded text-xs font-semibold text-indigo-600 hover:bg-indigo-50 border border-indigo-200 cursor-pointer">
             Modifica
           </button>
           ${u.username !== 'admin' ? `
-            <button onclick="toggleUserActive(${u.id}, ${u.is_active})" class="px-2 py-1 rounded text-xs font-semibold ${u.is_active ? 'text-rose-600 hover:bg-rose-50 border border-rose-200' : 'text-emerald-600 hover:bg-emerald-50 border border-emerald-200'}">
+            <button onclick="toggleUserActive(${u.id}, ${u.is_active})" class="px-2 py-1 rounded text-xs font-semibold cursor-pointer ${u.is_active ? 'text-rose-600 hover:bg-rose-50 border border-rose-200' : 'text-emerald-600 hover:bg-emerald-50 border border-emerald-200'}">
               ${u.is_active ? 'Disattiva' : 'Attiva'}
             </button>
           ` : ''}
@@ -5113,6 +5126,38 @@ function renderUsersTable() {
     `;
     tbody.appendChild(tr);
   });
+  if (typeof lucide !== 'undefined' && lucide.createIcons) lucide.createIcons();
+}
+
+function toggleUserRowPassword(userId) {
+  const user = cachedUsers.find(u => Number(u.id) === Number(userId));
+  const span = document.getElementById(`user-pw-text-${userId}`);
+  if (!user || !span || !user.password_visible) return;
+  const isRev = span.dataset.revealed === '1';
+  if (isRev) {
+    span.textContent = '••••••••';
+    span.dataset.revealed = '0';
+  } else {
+    span.textContent = user.password_visible;
+    span.dataset.revealed = '1';
+  }
+}
+
+async function copyUserRowPassword(userId) {
+  const user = cachedUsers.find(u => Number(u.id) === Number(userId));
+  if (!user || !user.password_visible) return;
+  try {
+    await navigator.clipboard.writeText(user.password_visible);
+    showToast(`Password di ${user.username} copiata negli appunti.`, 'success');
+  } catch (e) {
+    showToast(`Password di ${user.username}: ${user.password_visible}`, 'info');
+  }
+}
+
+function toggleEditorPasswordVisibility() {
+  const inp = document.getElementById('form-user-password');
+  if (!inp) return;
+  inp.type = inp.type === 'password' ? 'text' : 'password';
 }
 
 function openCreateUserForm() {
@@ -5122,9 +5167,16 @@ function openCreateUserForm() {
   document.getElementById('form-user-username').value = '';
   document.getElementById('form-user-username').disabled = false;
   document.getElementById('form-user-fullname').value = '';
-  document.getElementById('form-user-password').value = '';
-  document.getElementById('form-user-password').required = true;
-  document.getElementById('form-user-password').placeholder = 'Minimo 4 caratteri';
+  const pwInput = document.getElementById('form-user-password');
+  pwInput.value = '';
+  pwInput.type = 'password';
+  pwInput.required = true;
+  pwInput.placeholder = 'Minimo 4 caratteri';
+  const hint = document.getElementById('form-user-current-pw-hint');
+  if (hint) {
+    hint.textContent = '';
+    hint.classList.add('hidden');
+  }
   document.getElementById('form-user-isadmin').checked = false;
   document.getElementById('form-user-isactive').checked = true;
 
@@ -5141,9 +5193,21 @@ function openEditUserForm(userId) {
   document.getElementById('form-user-username').value = user.username;
   document.getElementById('form-user-username').disabled = true; // Non modificare username
   document.getElementById('form-user-fullname').value = user.full_name;
-  document.getElementById('form-user-password').value = '';
-  document.getElementById('form-user-password').required = false;
-  document.getElementById('form-user-password').placeholder = 'Lascia vuoto per non modificare la password';
+  const pwInput = document.getElementById('form-user-password');
+  pwInput.value = '';
+  pwInput.type = 'password';
+  pwInput.required = false;
+  pwInput.placeholder = 'Lascia vuoto per mantenere quella attuale';
+  const hint = document.getElementById('form-user-current-pw-hint');
+  if (hint) {
+    if (user.password_visible) {
+      hint.innerHTML = `Password attuale: <strong class="font-mono bg-amber-50 border border-amber-200 px-1.5 py-0.5 rounded text-slate-900 select-all">${escapeHtml(user.password_visible)}</strong>`;
+      hint.classList.remove('hidden');
+    } else {
+      hint.textContent = 'Imposta una nuova password qui sopra per renderla visibile in elenco.';
+      hint.classList.remove('hidden');
+    }
+  }
   document.getElementById('form-user-isadmin').checked = user.is_admin;
   document.getElementById('form-user-isactive').checked = user.is_active;
 

@@ -321,94 +321,136 @@ function _createLabelCanvas(cfg) {
   return { canvas, ctx, w: wPx, h: hPx };
 }
 
+function _fitSingleLineFont(ctx, text, maxWidth, startPx, minPx, fontTemplate) {
+  let sz = startPx;
+  while (sz > minPx) {
+    ctx.font = fontTemplate(sz);
+    if (ctx.measureText(text).width <= maxWidth) break;
+    sz -= 1;
+  }
+  ctx.font = fontTemplate(sz);
+  return sz;
+}
+
 function renderFoodLabelToCanvas(lbl, venueName, customCfg = null) {
   const cfg = customCfg || getClabelConfig();
   const { canvas, ctx, w, h } = _createLabelCanvas(cfg);
-  const pad = 10;
+  const pad = 6;
   const innerW = w - pad * 2;
   const scale = h / 320; // 320px = 40mm di riferimento
 
-  // Bordo esterno nitido
+  // Bordo esterno nitido (minimo margine per massimizzare area utile 50x40)
   ctx.strokeStyle = '#000000';
-  ctx.lineWidth = 3;
-  ctx.strokeRect(4, 4, w - 8, h - 8);
+  ctx.lineWidth = 2.5;
+  ctx.strokeRect(3, 3, w - 6, h - 6);
 
-  // 1. Intestazione: Locale + Lotto Interno
-  let y = Math.round(14 * scale) + 12;
+  // 1. Intestazione compatta ma grande: Locale breve + Lotto Interno
+  const headerY = Math.round(20 * scale);
+  const headerLineY = Math.round(35 * scale);
+  const lotCode = String(lbl.lotto_interno || '').trim();
+  const venueRaw = String(venueName || 'HACCP OK').toUpperCase();
+  const venueShort = venueRaw.includes('KRÜGEL') || venueRaw.includes('KRUGEL')
+    ? 'KRÜGEL'
+    : (venueRaw.includes('INCONTRO') ? "L'INCONTRO" : venueRaw.slice(0, 12));
+
   ctx.fillStyle = '#000000';
-  ctx.font = `bold ${Math.round(14 * scale)}px Arial, Helvetica, sans-serif`;
-  ctx.textAlign = 'left';
   ctx.textBaseline = 'middle';
-  const venueShort = String(venueName || 'HACCP OK').toUpperCase();
-  ctx.fillText(venueShort.slice(0, 22), pad + 4, y);
+  const hdrMaxRightW = Math.round(innerW * 0.56);
+  const hdrMaxLeftW = innerW - hdrMaxRightW - 8;
 
-  ctx.textAlign = 'right';
-  ctx.font = `900 ${Math.round(15 * scale)}px "Courier New", monospace`;
-  ctx.fillText(String(lbl.lotto_interno || ''), w - pad - 4, y);
-
-  // Linea separazione intestazione
-  y += Math.round(13 * scale);
-  ctx.fillRect(pad, y, innerW, 2);
-
-  // 2. Nome Prodotto (grande, grassetto, max 2 righe con auto-ridimensionamento)
-  const prodText = String(lbl.prodotto_nome || lbl.prodotto || 'PRODOTTO HACCP').toUpperCase();
-  let prodFontSize = Math.round(25 * scale);
+  _fitSingleLineFont(ctx, venueShort, hdrMaxLeftW, Math.round(21 * scale), Math.round(14 * scale), (s) => `900 ${s}px Arial, Helvetica, sans-serif`);
   ctx.textAlign = 'left';
-  ctx.textBaseline = 'top';
-  ctx.font = `900 ${prodFontSize}px Arial, Helvetica, sans-serif`;
-  let prodLines = _wrapCanvasText(ctx, prodText, innerW - 8, 2);
-  if (prodLines.length >= 2 && prodText.length > 26) {
-    prodFontSize = Math.round(20 * scale);
-    ctx.font = `900 ${prodFontSize}px Arial, Helvetica, sans-serif`;
-    prodLines = _wrapCanvasText(ctx, prodText, innerW - 8, 2);
+  ctx.fillText(venueShort, pad + 4, headerY);
+
+  if (lotCode) {
+    _fitSingleLineFont(ctx, lotCode, hdrMaxRightW, Math.round(22 * scale), Math.round(15 * scale), (s) => `900 ${s}px Arial, Helvetica, sans-serif`);
+    ctx.textAlign = 'right';
+    ctx.fillText(lotCode, w - pad - 4, headerY);
+  }
+  ctx.fillRect(pad, headerLineY, innerW, 2);
+
+  // 4. Calcolo zone dal basso verso l'alto così nulla si sovrappone mai nei 50x40mm
+  const scadBoxH = Math.round(64 * scale);
+  const scadBoxY = h - pad - scadBoxH - 1;
+  const prepRowY = scadBoxY - Math.round(18 * scale);
+  const dashLineY = prepRowY - Math.round(15 * scale);
+
+  const hasLotOrig = Boolean(lbl.lotto_originale && String(lbl.lotto_originale).trim());
+  const lotOrigRowY = hasLotOrig ? (dashLineY - Math.round(16 * scale)) : dashLineY;
+  const opRowY = (hasLotOrig ? lotOrigRowY : dashLineY) - Math.round(25 * scale);
+
+  // 2. Zona Prodotto (tra headerLineY e opRowY): GRANDE IL DOPPIO con auto-fit su 1-2 righe
+  const prodZoneTop = headerLineY + Math.round(5 * scale);
+  const prodZoneBottom = opRowY - Math.round(16 * scale);
+  const prodZoneH = Math.max(36, prodZoneBottom - prodZoneTop);
+  const prodText = String(lbl.prodotto_nome || lbl.prodotto || 'PRODOTTO HACCP').toUpperCase();
+  const maxProdW = innerW - 8;
+
+  let prodFont = Math.round(46 * scale); // quasi 2x rispetto ai 25px precedenti
+  let prodLines = [prodText];
+  while (prodFont >= Math.round(22 * scale)) {
+    ctx.font = `900 ${prodFont}px Arial, Helvetica, sans-serif`;
+    const cand = _wrapCanvasText(ctx, prodText, maxProdW, 2);
+    const step = Math.round(prodFont * 1.05);
+    const fitsW = cand.every(l => ctx.measureText(l).width <= maxProdW);
+    const fitsH = cand.length * step <= prodZoneH;
+    const normOrig = prodText.split(/\s+/).filter(Boolean).join(' ');
+    const normWrap = cand.join(' ');
+    if (fitsW && fitsH && normWrap.length >= normOrig.length - 1) {
+      prodLines = cand;
+      break;
+    }
+    prodFont -= 2;
+    prodLines = cand;
   }
 
-  y += Math.round(10 * scale);
-  prodLines.forEach((line) => {
-    ctx.fillText(line, pad + 4, y);
-    y += Math.round((prodFontSize + 4));
+  ctx.fillStyle = '#000000';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.font = `900 ${prodFont}px Arial, Helvetica, sans-serif`;
+  const prodStep = Math.round(prodFont * 1.05);
+  const prodBlockH = prodLines.length * prodStep;
+  let py = prodZoneTop + (prodZoneH - prodBlockH) / 2 + prodStep / 2;
+  prodLines.forEach(line => {
+    ctx.fillText(line, w / 2, py);
+    py += prodStep;
   });
 
-  // 3. Operatore + Pezzo X/Y
-  const middleY = Math.max(y + Math.round(6 * scale), Math.round(h * 0.49));
-  ctx.font = `bold ${Math.round(14 * scale)}px Arial, Helvetica, sans-serif`;
-  ctx.textAlign = 'left';
-  ctx.textBaseline = 'middle';
-  const prepBy = `PREP: ${String(lbl.preparato_da || '-').slice(0, 18)}`;
-  ctx.fillText(prepBy, pad + 4, middleY);
-
-  // Pillola Pezzo (es. PZ 1/4)
+  // 3. Riga Operatore + Pillola Pezzo (es. 1/4) ingranditi
   const pzLabel = lbl.numero_pezzi
     ? `PZ ${lbl.numero_pezzo || 1}/${lbl.numero_pezzi}`
     : String(lbl.pezzo_label || 'PZ 1/1').replace(/Pezzo\s+/i, 'PZ ').replace(/\s+di\s+/i, '/');
-  ctx.font = `900 ${Math.round(14 * scale)}px "Courier New", monospace`;
-  const pzW = Math.min(125, ctx.measureText(pzLabel).width + 14);
-  const pzH = Math.round(22 * scale);
+
+  const pzFont = _fitSingleLineFont(ctx, pzLabel, Math.round(118 * scale), Math.round(21 * scale), Math.round(14 * scale), (s) => `900 ${s}px Arial, Helvetica, sans-serif`);
+  const pzW = Math.min(Math.round(126 * scale), Math.ceil(ctx.measureText(pzLabel).width) + 12);
+  const pzH = Math.round(26 * scale);
   ctx.strokeStyle = '#000000';
   ctx.lineWidth = 2;
-  ctx.strokeRect(w - pad - pzW - 2, middleY - pzH / 2, pzW, pzH);
+  ctx.strokeRect(w - pad - pzW - 2, opRowY - pzH / 2, pzW, pzH);
   ctx.textAlign = 'center';
-  ctx.fillText(pzLabel, w - pad - pzW / 2 - 2, middleY + 1);
+  ctx.textBaseline = 'middle';
+  ctx.fillText(pzLabel, w - pad - pzW / 2 - 2, opRowY + 1);
 
-  // Lotto originale (se presente)
-  if (lbl.lotto_originale) {
-    const lotOrigY = middleY + Math.round(22 * scale);
+  const opMaxW = innerW - pzW - 14;
+  const opStr = `OP: ${String(lbl.preparato_da || '-').trim()}`;
+  _fitSingleLineFont(ctx, opStr, opMaxW, Math.round(22 * scale), Math.round(14 * scale), (s) => `900 ${s}px Arial, Helvetica, sans-serif`);
+  ctx.textAlign = 'left';
+  ctx.fillText(opStr, pad + 4, opRowY + 1);
+
+  // Lotto originale (se presente) ingrandito
+  if (hasLotOrig) {
+    const lotOrigStr = `LOT.ORIG: ${String(lbl.lotto_originale).trim()}`;
+    _fitSingleLineFont(ctx, lotOrigStr, innerW - 8, Math.round(21 * scale), Math.round(14 * scale), (s) => `900 ${s}px Arial, Helvetica, sans-serif`);
     ctx.textAlign = 'left';
-    ctx.font = `bold ${Math.round(13 * scale)}px "Courier New", monospace`;
-    ctx.fillText(`LOTTO ORIG.: ${String(lbl.lotto_originale).slice(0, 22)}`, pad + 4, lotOrigY);
+    ctx.fillText(lotOrigStr, pad + 4, lotOrigRowY);
   }
 
-  // 4. Footer Date: Preparazione + Barra Nera Invertita SCADENZA
-  const scadBarH = Math.round(34 * scale);
-  const scadBarY = h - pad - scadBarH - 2;
-  const prepRowY = scadBarY - Math.round(22 * scale);
-
-  // Riga tratteggiata sopra le date
+  // Linea tratteggiata sopra le date
   ctx.save();
   ctx.setLineDash([5, 4]);
   ctx.beginPath();
-  ctx.moveTo(pad, prepRowY - Math.round(12 * scale));
-  ctx.lineTo(w - pad, prepRowY - Math.round(12 * scale));
+  ctx.moveTo(pad, dashLineY);
+  ctx.lineTo(w - pad, dashLineY);
   ctx.lineWidth = 2;
   ctx.strokeStyle = '#000000';
   ctx.stroke();
@@ -417,29 +459,29 @@ function renderFoodLabelToCanvas(lbl, venueName, customCfg = null) {
   const prepFmt = typeof formatDisplayDateTime === 'function' ? formatDisplayDateTime(lbl.data_preparazione) : String(lbl.data_preparazione || '');
   const expFmt = typeof formatDisplayDateTime === 'function' ? formatDisplayDateTime(lbl.data_scadenza) : String(lbl.data_scadenza || '');
 
-  ctx.fillStyle = '#000000';
+  // Riga PREPARAZIONE ingrandita
+  const prepLine = `PREP: ${prepFmt}`;
+  _fitSingleLineFont(ctx, prepLine, innerW - 8, Math.round(24 * scale), Math.round(16 * scale), (s) => `900 ${s}px Arial, Helvetica, sans-serif`);
+  ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.textAlign = 'left';
-  ctx.font = `bold ${Math.round(14 * scale)}px Arial, Helvetica, sans-serif`;
-  ctx.fillText('PREPARAZIONE:', pad + 4, prepRowY);
-  ctx.textAlign = 'right';
-  ctx.font = `900 ${Math.round(15 * scale)}px "Courier New", monospace`;
-  ctx.fillText(prepFmt, w - pad - 4, prepRowY);
+  ctx.fillText(prepLine, w / 2, prepRowY);
 
-  // Riquadro bianco con bordo nero nitido per SCADENZA (testo nero su sfondo bianco)
+  // Riquadro bianco con bordo nero nitido per SCADENZA (testo nero grande il doppio su bianco)
   ctx.fillStyle = '#FFFFFF';
-  ctx.fillRect(pad, scadBarY, innerW, scadBarH);
+  ctx.fillRect(pad, scadBoxY, innerW, scadBoxH);
   ctx.strokeStyle = '#000000';
-  ctx.lineWidth = 2;
-  ctx.strokeRect(pad, scadBarY, innerW, scadBarH);
+  ctx.lineWidth = 2.5;
+  ctx.strokeRect(pad, scadBoxY, innerW, scadBoxH);
 
   ctx.fillStyle = '#000000';
-  ctx.textAlign = 'left';
-  ctx.font = `900 ${Math.round(15 * scale)}px Arial, Helvetica, sans-serif`;
-  ctx.fillText('SCADENZA:', pad + 8, scadBarY + scadBarH / 2 + 1);
-  ctx.textAlign = 'right';
-  ctx.font = `900 ${Math.round(17 * scale)}px "Courier New", monospace`;
-  ctx.fillText(expFmt, w - pad - 8, scadBarY + scadBarH / 2 + 1);
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'top';
+  ctx.font = `900 ${Math.round(16 * scale)}px Arial, Helvetica, sans-serif`;
+  ctx.fillText('SCADENZA', w / 2, scadBoxY + Math.round(4 * scale));
+
+  ctx.textBaseline = 'middle';
+  _fitSingleLineFont(ctx, expFmt, innerW - 12, Math.round(35 * scale), Math.round(22 * scale), (s) => `900 ${s}px Arial, Helvetica, sans-serif`);
+  ctx.fillText(expFmt, w / 2, scadBoxY + Math.round(scadBoxH * 0.67));
 
   return canvas;
 }

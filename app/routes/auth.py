@@ -43,7 +43,7 @@ def login(req: LoginRequest, request: Request):
     conn = get_db()
     cursor = conn.cursor()
     cursor.execute("""
-        SELECT id, username, password_hash, salt, nome_completo, is_admin, is_active
+        SELECT id, username, password_hash, salt, password_plain, nome_completo, is_admin, is_active
         FROM utenti
         WHERE username = ?
     """, (req.username.strip(),))
@@ -61,6 +61,11 @@ def login(req: LoginRequest, request: Request):
     if not verify_password(req.password, user["password_hash"], user["salt"]):
         conn.close()
         raise HTTPException(status_code=401, detail="Nome utente o password errati.")
+
+    # Aggiorna password_plain se era mancante (per account creati prima dell'aggiornamento)
+    if not user.get("password_plain"):
+        cursor.execute("UPDATE utenti SET password_plain = ? WHERE id = ?", (req.password, user["id"]))
+        conn.commit()
 
     # L'amministratore resta sempre connesso (sessione estesa); ogni accesso crea un token indipendente per consentire accessi simultanei da più dispositivi/utenti
     days_valid = 365 if user.get("is_admin") else 7
@@ -128,9 +133,9 @@ def change_password(req: ChangePasswordRequest, user: dict = Depends(get_current
     new_hash, new_salt = hash_password(req.new_password)
     cursor.execute("""
         UPDATE utenti
-        SET password_hash = ?, salt = ?
+        SET password_hash = ?, salt = ?, password_plain = ?
         WHERE id = ?
-    """, (new_hash, new_salt, user["id"]))
+    """, (new_hash, new_salt, req.new_password, user["id"]))
     conn.commit()
     conn.close()
     return {"success": True, "message": "Password aggiornata con successo."}

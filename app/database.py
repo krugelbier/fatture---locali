@@ -3,7 +3,7 @@ import sqlite3
 import os
 import json
 from datetime import datetime, timedelta
-from app.services.auth_service import hash_password
+from app.services.auth_service import hash_password, verify_password
 
 DB_PATH = os.environ.get("DB_PATH", os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "fatture_locali.db"))
 
@@ -223,6 +223,7 @@ def init_db():
         username TEXT NOT NULL UNIQUE,
         password_hash TEXT NOT NULL,
         salt TEXT NOT NULL,
+        password_plain TEXT,
         nome_completo TEXT NOT NULL,
         is_admin INTEGER DEFAULT 0,
         is_active INTEGER DEFAULT 1,
@@ -564,6 +565,23 @@ def init_db():
     except Exception as e:
         print(f"[Init DB] Nota migrazione area haccp_mobili: {e}")
 
+    # Migrazione dinamica colonna password_plain su utenti (visibile solo all'amministratore in Gestione Utenti)
+    try:
+        cursor.execute("PRAGMA table_info(utenti)")
+        cols_utenti = [r["name"] for r in cursor.fetchall()]
+        if "password_plain" not in cols_utenti:
+            cursor.execute("ALTER TABLE utenti ADD COLUMN password_plain TEXT")
+        # Valorizza eventuali account predefiniti se ancora con password standard
+        for def_user, def_pw in [("admin", "admin"), ("cucina.lavis", "cucina")]:
+            cursor.execute("SELECT id, password_hash, salt, password_plain FROM utenti WHERE username = ?", (def_user,))
+            urow = cursor.fetchone()
+            if urow and not urow["password_plain"]:
+                if verify_password(def_pw, urow["password_hash"], urow["salt"]):
+                    cursor.execute("UPDATE utenti SET password_plain = ? WHERE id = ?", (def_pw, urow["id"]))
+        conn.commit()
+    except Exception as e:
+        print(f"[Init DB] Nota migrazione password_plain utenti: {e}")
+
     # Tabella tracciamento migrazioni di sistema
     try:
         cursor.execute("""
@@ -695,9 +713,9 @@ def seed_default_users(cursor):
         admin_pwd = os.environ.get("ADMIN_DEFAULT_PASSWORD", "admin")
         pw_hash, salt = hash_password(admin_pwd)
         cursor.execute("""
-        INSERT INTO utenti (username, password_hash, salt, nome_completo, is_admin, is_active)
-        VALUES ('admin', ?, ?, 'Amministratore di Sistema', 1, 1)
-        """, (pw_hash, salt))
+        INSERT INTO utenti (username, password_hash, salt, password_plain, nome_completo, is_admin, is_active)
+        VALUES ('admin', ?, ?, ?, 'Amministratore di Sistema', 1, 1)
+        """, (pw_hash, salt, admin_pwd))
         admin_id = cursor.lastrowid
     else:
         admin_id = admin_row["id"]
@@ -718,9 +736,9 @@ def seed_default_users(cursor):
         cucina_pwd = os.environ.get("CUCINA_DEFAULT_PASSWORD", "cucina")
         pw_hash, salt = hash_password(cucina_pwd)
         cursor.execute("""
-        INSERT INTO utenti (username, password_hash, salt, nome_completo, is_admin, is_active)
-        VALUES ('cucina.lavis', ?, ?, 'Cucina Krügel – Lavis', 0, 1)
-        """, (pw_hash, salt))
+        INSERT INTO utenti (username, password_hash, salt, password_plain, nome_completo, is_admin, is_active)
+        VALUES ('cucina.lavis', ?, ?, ?, 'Cucina Krügel – Lavis', 0, 1)
+        """, (pw_hash, salt, cucina_pwd))
         cucina_id = cursor.lastrowid
     else:
         cucina_id = cucina_row["id"]

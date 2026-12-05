@@ -254,7 +254,7 @@ def list_users(_: dict = Depends(require_admin)):
     conn = get_db()
     cursor = conn.cursor()
     cursor.execute("""
-        SELECT id, username, nome_completo, is_admin, is_active, created_at
+        SELECT id, username, nome_completo, password_plain, is_admin, is_active, created_at
         FROM utenti
         ORDER BY is_admin DESC, username ASC
     """)
@@ -264,6 +264,7 @@ def list_users(_: dict = Depends(require_admin)):
         u["is_admin"] = bool(u.get("is_admin"))
         u["is_active"] = bool(u.get("is_active"))
         u["full_name"] = u.get("nome_completo")
+        u["password_visible"] = u.pop("password_plain", None)
 
         # Carica permessi per ciascuna sede
         cursor.execute("""
@@ -310,9 +311,9 @@ def create_user(req: UserCreateRequest, _: dict = Depends(require_admin)):
 
     pw_hash, salt = hash_password(req.password)
     cursor.execute("""
-        INSERT INTO utenti (username, password_hash, salt, nome_completo, is_admin, is_active)
-        VALUES (?, ?, ?, ?, ?, ?)
-    """, (username, pw_hash, salt, full_name, 1 if req.is_admin else 0, 1 if req.is_active else 0))
+        INSERT INTO utenti (username, password_hash, salt, password_plain, nome_completo, is_admin, is_active)
+        VALUES (?, ?, ?, ?, ?, ?, ?)
+    """, (username, pw_hash, salt, req.password, full_name, 1 if req.is_admin else 0, 1 if req.is_active else 0))
     new_user_id = cursor.lastrowid
 
     # Salva permessi per sede
@@ -367,9 +368,9 @@ def update_user(user_id: int, req: UserUpdateRequest, _: dict = Depends(require_
         pw_hash, salt = hash_password(req.password)
         cursor.execute("""
             UPDATE utenti
-            SET password_hash = ?, salt = ?
+            SET password_hash = ?, salt = ?, password_plain = ?
             WHERE id = ?
-        """, (pw_hash, salt, user_id))
+        """, (pw_hash, salt, req.password, user_id))
         revoke_all_user_sessions(conn, user_id)
 
     # Aggiorna permessi solo se esplicitamente forniti
@@ -433,9 +434,9 @@ def reset_password(user_id: int, req: PasswordResetRequest, _: dict = Depends(re
     pw_hash, salt = hash_password(req.new_password)
     cursor.execute("""
         UPDATE utenti
-        SET password_hash = ?, salt = ?
+        SET password_hash = ?, salt = ?, password_plain = ?
         WHERE id = ?
-    """, (pw_hash, salt, user_id))
+    """, (pw_hash, salt, req.new_password, user_id))
 
     revoke_all_user_sessions(conn, user_id)
     conn.commit()
