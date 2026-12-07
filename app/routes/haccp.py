@@ -47,11 +47,24 @@ def _eval_daily_deadline(deadline_date: date, today: date, feminine: bool = True
 # ========================================================
 # 1. HACCP - ETICHETTE ALIMENTI & LOTTI
 # ========================================================
+ALLOWED_LABEL_PRODUCT_CATEGORIES = [
+    "Primi",
+    "Secondi",
+    "Sughi",
+    "Salse",
+    "Contorni",
+    "Affettati",
+    "Dessert",
+    "Verdure",
+    "Formaggi",
+]
+_ALLOWED_LABEL_CAT_MAP = {c.lower(): c for c in ALLOWED_LABEL_PRODUCT_CATEGORIES}
+
 class LabelProductCreate(BaseModel):
     sede_id: int
     nome_prodotto: str
     durata_ore: int = 48
-    categoria: Optional[str] = "Generale"
+    categoria: str
     note: Optional[str] = ""
 
 class LabelCreateRequest(BaseModel):
@@ -91,16 +104,26 @@ def list_label_products(sede_id: int = Query(...), user: dict = Depends(get_curr
 @router.post("/labels/products")
 def create_label_product(req: LabelProductCreate, user: dict = Depends(get_current_user)):
     verify_sede_permission(user, req.sede_id, "haccp.labels.create")
+    nome_clean = (req.nome_prodotto or "").strip()
+    if not nome_clean:
+        raise HTTPException(status_code=400, detail="Il nome del prodotto alimentare è obbligatorio.")
+    cat_raw = (req.categoria or "").strip()
+    cat_normalized = _ALLOWED_LABEL_CAT_MAP.get(cat_raw.lower())
+    if not cat_normalized:
+        raise HTTPException(
+            status_code=400,
+            detail="Categoria obbligatoria. Scegli una categoria valida: " + ", ".join(ALLOWED_LABEL_PRODUCT_CATEGORIES) + "."
+        )
     conn = get_db()
     cursor = conn.cursor()
     cursor.execute("""
         INSERT INTO haccp_prodotti_etichette (sede_id, nome_prodotto, durata_ore, categoria, note)
         VALUES (?, ?, ?, ?, ?)
-    """, (req.sede_id, req.nome_prodotto.strip(), req.durata_ore, req.categoria, req.note))
+    """, (req.sede_id, nome_clean, req.durata_ore, cat_normalized, req.note))
     p_id = cursor.lastrowid
     conn.commit()
     conn.close()
-    return {"success": True, "id": p_id, "message": "Prodotto e durata memorizzati."}
+    return {"success": True, "id": p_id, "categoria": cat_normalized, "message": "Prodotto e durata memorizzati."}
 
 @router.post("/labels/create")
 def create_and_save_label(req: LabelCreateRequest, user: dict = Depends(get_current_user)):

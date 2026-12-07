@@ -979,9 +979,11 @@ async function loadHaccpLabels() {
     cachedHaccpProducts.forEach(p => {
       const opt = document.createElement('option');
       opt.value = p.id;
-      opt.textContent = `${p.nome_prodotto} (${p.durata_ore} ore)`;
+      const catSuffix = (p.categoria && p.categoria.toLowerCase() !== 'generale') ? ` · ${p.categoria}` : '';
+      opt.textContent = `${p.nome_prodotto} (${p.durata_ore} ore)${catSuffix}`;
       opt.dataset.duration = p.durata_ore;
       opt.dataset.name = p.nome_prodotto;
+      opt.dataset.category = p.categoria || '';
       selectEl.appendChild(opt);
     });
 
@@ -1205,8 +1207,22 @@ async function handleCreateLabelSubmit(event) {
 
     // Invia alla stampa un'etichetta per ciascun pezzo generato
     if (userHasPermission('haccp.labels.print')) {
-      printLabelsBatch(cachedLastSavedLotLabels);
+      try {
+        await printLabelsBatch(cachedLastSavedLotLabels);
+      } catch (printErr) {
+        console.error('Errore durante la stampa del lotto:', printErr);
+      }
     }
+
+    // Azzera il numero di lotto originale una volta salvata e stampata l'etichetta
+    const lottoOrigInput = document.getElementById('label-lotto-originale');
+    if (lottoOrigInput) {
+      lottoOrigInput.value = '';
+    }
+    if (prevLottoInt) {
+      prevLottoInt.dataset.saved = 'false';
+    }
+    updateLabelPreviewFromForm();
 
     loadHaccpLabelsHistory();
     loadLabelsExpiringAlert();
@@ -1546,11 +1562,24 @@ function openNewHaccpProductModal() {
 
 async function handleSaveHaccpProductSubmit(event) {
   event.preventDefault();
+  const nome = document.getElementById('hprod-name').value.trim();
+  const categoria = document.getElementById('hprod-cat').value.trim();
+  if (!nome) {
+    showToast('Inserisci il nome del prodotto alimentare.', 'error');
+    document.getElementById('hprod-name').focus();
+    return;
+  }
+  if (!categoria) {
+    showToast('Seleziona una categoria obbligatoria per il prodotto.', 'error');
+    document.getElementById('hprod-cat').focus();
+    return;
+  }
+
   const payload = {
     sede_id: activeVenueId,
-    nome_prodotto: document.getElementById('hprod-name').value.trim(),
+    nome_prodotto: nome,
     durata_ore: parseInt(document.getElementById('hprod-hours').value) || 48,
-    categoria: document.getElementById('hprod-cat').value.trim() || null
+    categoria: categoria
   };
 
   try {
@@ -1560,11 +1589,16 @@ async function handleSaveHaccpProductSubmit(event) {
       body: JSON.stringify(payload)
     });
     const data = await res.json();
+    if (!res.ok) {
+      showToast(data.detail || 'Errore durante il salvataggio del prodotto.', 'error');
+      return;
+    }
     closeModal('modal-haccp-product');
     showToast(data.message);
     loadHaccpLabels();
   } catch (err) {
     console.error(err);
+    showToast(err.message || 'Errore durante il salvataggio del prodotto.', 'error');
   }
 }
 

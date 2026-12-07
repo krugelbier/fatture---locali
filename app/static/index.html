@@ -2946,8 +2946,19 @@
           <span class="text-[11px] text-slate-500 mt-0.5 block">Predefinito 48 ore secondo piano HACCP, oppure 24h, 72h, ecc.</span>
         </div>
         <div>
-          <label class="block font-semibold text-slate-700 mb-1">Categoria</label>
-          <input type="text" id="hprod-cat" placeholder="es. Primi piatti / Gastronomia" class="w-full text-sm px-3 py-2 rounded-lg border border-slate-300">
+          <label class="block font-semibold text-slate-700 mb-1">Categoria *</label>
+          <select id="hprod-cat" required class="w-full text-sm px-3 py-2 rounded-lg border border-slate-300 bg-white focus:ring-2 focus:ring-emerald-500">
+            <option value="">-- Seleziona una categoria --</option>
+            <option value="Primi">Primi</option>
+            <option value="Secondi">Secondi</option>
+            <option value="Sughi">Sughi</option>
+            <option value="Salse">Salse</option>
+            <option value="Contorni">Contorni</option>
+            <option value="Affettati">Affettati</option>
+            <option value="Dessert">Dessert</option>
+            <option value="Verdure">Verdure</option>
+            <option value="Formaggi">Formaggi</option>
+          </select>
         </div>
         <div class="pt-3 flex justify-end space-x-2 border-t border-slate-200">
           <button type="button" onclick="closeModal('modal-haccp-product')" class="px-3.5 py-2 text-xs font-semibold rounded-lg text-slate-600 hover:bg-slate-100">Annulla</button>
@@ -4104,6 +4115,6 @@
 
   <!-- Scripts (con parametro versione per forzare il refresh della cache browser) -->
   <script src="/static/js/clabel_printer.js?v=20261205_food_label_2x_v6"></script>
-  <script src="/static/js/app.js?v=20261205_server_session_ttl_v32"></script>
+  <script src="/static/js/app.js?v=20261207_label_lot_reset_cat_v33"></script>
 </body>
 </html>
