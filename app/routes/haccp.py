@@ -252,11 +252,16 @@ def get_labels_history(
     prodotto: Optional[str] = None,
     data_from: Optional[str] = None,
     data_to: Optional[str] = None,
+    sort_by: Optional[str] = "recent",
     user: dict = Depends(get_current_user)
 ):
     verify_sede_permission(user, sede_id, "haccp.labels.view")
     conn = get_db()
     cursor = conn.cursor()
+
+    norm_sort = (sort_by or "recent").strip().lower()
+    if norm_sort not in ("recent", "scadenza_asc", "scadenza_attive"):
+        norm_sort = "recent"
 
     # Query su haccp_lotti con fallback su etichette legacy (lotto_id IS NULL)
     query = """
@@ -290,8 +295,15 @@ def get_labels_history(
     if data_to:
         query += " AND l.data_preparazione <= ?"
         params.append(data_to + " 23:59:59")
+    if norm_sort == "scadenza_attive":
+        query += " AND COALESCE(l.stato_scadenza, 'ATTIVO') != 'CONSUMATO'"
 
-    query += " ORDER BY l.id DESC LIMIT ?"
+    if norm_sort == "scadenza_attive":
+        query += " ORDER BY REPLACE(COALESCE(l.data_scadenza, '9999-12-31 23:59'), 'T', ' ') ASC, l.id ASC LIMIT ?"
+    elif norm_sort == "scadenza_asc":
+        query += " ORDER BY CASE WHEN COALESCE(l.stato_scadenza, 'ATTIVO') = 'CONSUMATO' THEN 1 ELSE 0 END ASC, REPLACE(COALESCE(l.data_scadenza, '9999-12-31 23:59'), 'T', ' ') ASC, l.id ASC LIMIT ?"
+    else:
+        query += " ORDER BY l.id DESC LIMIT ?"
     params.append(limit)
     cursor.execute(query, params)
     lotti = [dict(r) for r in cursor.fetchall()]
@@ -355,8 +367,16 @@ def get_labels_history(
         legacy_rows.append(d)
 
     conn.close()
+    if norm_sort == "scadenza_attive":
+        legacy_rows = [r for r in legacy_rows if (r.get("stato_scadenza") or "ATTIVO") != "CONSUMATO"]
     combined = lotti + legacy_rows
-    return {"lotti": lotti, "labels": combined, "legacy": legacy_rows, "count": len(combined)}
+    if norm_sort in ("scadenza_asc", "scadenza_attive"):
+        combined.sort(key=lambda r: (
+            1 if (r.get("stato_scadenza") or "ATTIVO") == "CONSUMATO" else 0,
+            str(r.get("data_scadenza") or "9999-12-31 23:59").replace("T", " "),
+            r.get("lotto_id") or r.get("id") or 0
+        ))
+    return {"lotti": lotti, "labels": combined, "legacy": legacy_rows, "count": len(combined), "sort_by": norm_sort}
 
 @router.get("/labels/{label_id}/reprint")
 def get_label_for_reprint(label_id: int, user: dict = Depends(get_current_user)):

@@ -1367,26 +1367,86 @@ function executeTestPrint() {
   }]);
 }
 
+function _getExpiryUrgencyBadgeHtml(lot) {
+  if (!lot || lot.stato_scadenza === 'CONSUMATO' || !lot.data_scadenza) return '';
+  const norm = String(lot.data_scadenza).trim().replace(' ', 'T');
+  const expDt = new Date(norm);
+  if (isNaN(expDt.getTime())) return '';
+
+  const now = new Date();
+  const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const expDayStart = new Date(expDt.getFullYear(), expDt.getMonth(), expDt.getDate());
+  const diffDays = Math.round((expDayStart - todayStart) / (24 * 60 * 60 * 1000));
+
+  if (expDt < now) {
+    return `<span class="inline-flex items-center text-[10px] font-bold px-1.5 py-0.5 rounded bg-rose-100 text-rose-800 border border-rose-300">⚠️ Scaduto</span>`;
+  }
+  if (diffDays === 0) {
+    return `<span class="inline-flex items-center text-[10px] font-bold px-1.5 py-0.5 rounded bg-amber-100 text-amber-900 border border-amber-300">⏳ Scade oggi</span>`;
+  }
+  if (diffDays === 1) {
+    return `<span class="inline-flex items-center text-[10px] font-bold px-1.5 py-0.5 rounded bg-yellow-50 text-yellow-800 border border-yellow-300">⏳ Scade domani</span>`;
+  }
+  return '';
+}
+
+function syncLabelsExpirySortUI() {
+  const sel = document.getElementById('labels-sort-select');
+  const btn = document.getElementById('btn-labels-sort-expiry');
+  if (!btn) return;
+  const val = sel ? sel.value : 'recent';
+  const isExpirySort = (val === 'scadenza_attive' || val === 'scadenza_asc');
+  if (isExpirySort) {
+    btn.className = 'px-3 py-1.5 rounded-lg font-bold text-white bg-amber-600 hover:bg-amber-700 border border-amber-700 shadow-xs flex items-center space-x-1.5 transition-all cursor-pointer whitespace-nowrap';
+  } else {
+    btn.className = 'px-3 py-1.5 rounded-lg font-bold text-amber-800 bg-amber-50 hover:bg-amber-100 border border-amber-300 flex items-center space-x-1.5 transition-all cursor-pointer whitespace-nowrap';
+  }
+}
+
+function toggleLabelsExpirySort() {
+  const sel = document.getElementById('labels-sort-select');
+  if (!sel) return;
+  if (sel.value === 'scadenza_attive' || sel.value === 'scadenza_asc') {
+    sel.value = 'recent';
+  } else {
+    sel.value = 'scadenza_attive';
+  }
+  syncLabelsExpirySortUI();
+  loadHaccpLabelsHistory();
+}
+
+function onLabelsSortChange() {
+  syncLabelsExpirySortUI();
+  loadHaccpLabelsHistory();
+}
+
 async function loadHaccpLabelsHistory() {
   try {
     const sInput = document.getElementById('labels-search-input');
     const dFromInput = document.getElementById('labels-date-from');
     const dToInput = document.getElementById('labels-date-to');
+    const sortSelect = document.getElementById('labels-sort-select');
+    const sortBy = sortSelect ? sortSelect.value : 'recent';
+    syncLabelsExpirySortUI();
 
-    let url = `/api/haccp/labels/history?sede_id=${activeVenueId}`;
+    let url = `/api/haccp/labels/history?sede_id=${activeVenueId}&sort_by=${encodeURIComponent(sortBy)}`;
     if (sInput && sInput.value.trim()) url += `&search=${encodeURIComponent(sInput.value.trim())}`;
     if (dFromInput && dFromInput.value) url += `&data_from=${encodeURIComponent(dFromInput.value)}`;
     if (dToInput && dToInput.value) url += `&data_to=${encodeURIComponent(dToInput.value)}`;
 
     const res = await authFetch(url);
     const data = await res.json();
-    cachedHistoryLots = data.lotti || data.labels || [];
+    cachedHistoryLots = data.labels || data.lotti || [];
 
     const tbody = document.getElementById('labels-history-table-body');
     tbody.innerHTML = '';
 
     const countEl = document.getElementById('labels-history-count');
-    if (countEl) countEl.textContent = `${data.count || cachedHistoryLots.length} lotti registrati`;
+    if (countEl) {
+      const cnt = data.count ?? cachedHistoryLots.length;
+      const suffix = sortBy === 'scadenza_attive' ? ' attivi (per scadenza)' : (sortBy === 'scadenza_asc' ? ' (per scadenza)' : ' registrati');
+      countEl.textContent = `${cnt} ${cnt === 1 ? 'lotto' : 'lotti'}${suffix}`;
+    }
 
     if (!cachedHistoryLots || cachedHistoryLots.length === 0) {
       tbody.innerHTML = `<tr><td colspan="7" class="py-6 text-center text-slate-400">Nessun lotto o etichetta trovata per questo locale.</td></tr>`;
@@ -1399,6 +1459,7 @@ async function loadHaccpLabelsHistory() {
       const lotId = lot.lotto_id || lot.id;
       const isLegacy = !lot.lotto_id;
       const numPezzi = lot.numero_pezzi || 1;
+      const urgencyBadge = _getExpiryUrgencyBadgeHtml(lot);
 
       tr.innerHTML = `
         <td class="py-2.5 px-4 font-mono font-bold text-slate-900">
@@ -1410,9 +1471,10 @@ async function loadHaccpLabelsHistory() {
         <td class="py-2.5 px-4 text-slate-600">
           <div>Prep: <span class="font-mono">${formatDisplayDateTime(lot.data_preparazione)}</span></div>
           <div class="font-bold text-emerald-900">Scad: <span class="font-mono">${formatDisplayDateTime(lot.data_scadenza)}</span></div>
-          ${lot.avviso_scadenza ? `
-            <div class="mt-1 flex items-center space-x-1">
-              ${lot.stato_scadenza === 'CONSUMATO' ? `
+          ${(lot.avviso_scadenza || urgencyBadge) ? `
+            <div class="mt-1 flex flex-wrap items-center gap-1">
+              ${urgencyBadge}
+              ${lot.avviso_scadenza ? (lot.stato_scadenza === 'CONSUMATO' ? `
                 <span class="inline-flex items-center text-[10px] font-bold px-1.5 py-0.5 rounded bg-slate-100 text-slate-500 border border-slate-200">
                   ✅ Consumato
                 </span>
@@ -1420,7 +1482,7 @@ async function loadHaccpLabelsHistory() {
                 <span class="inline-flex items-center text-[10px] font-bold px-1.5 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-200">
                   🔔 Avviso Attivo
                 </span>
-              `}
+              `) : ''}
             </div>
           ` : ''}
         </td>
@@ -1517,9 +1579,12 @@ function resetLabelSearchFilters() {
   const s = document.getElementById('labels-search-input');
   const f = document.getElementById('labels-date-from');
   const t = document.getElementById('labels-date-to');
+  const sortSel = document.getElementById('labels-sort-select');
   if (s) s.value = '';
   if (f) f.value = '';
   if (t) t.value = '';
+  if (sortSel) sortSel.value = 'recent';
+  syncLabelsExpirySortUI();
   loadHaccpLabelsHistory();
 }
 

@@ -1452,6 +1452,15 @@
                 <i data-lucide="search" class="w-3.5 h-3.5 text-slate-400 absolute left-3 top-2.5"></i>
                 <input type="text" id="labels-search-input" oninput="debounce(loadHaccpLabelsHistory, 300)()" placeholder="Cerca lotto interno, originale, prodotto o operatore..." class="w-full pl-8 pr-3 py-1.5 rounded-lg border border-slate-300">
               </div>
+              <button type="button" id="btn-labels-sort-expiry" onclick="toggleLabelsExpirySort()" class="px-3 py-1.5 rounded-lg font-bold text-amber-800 bg-amber-50 hover:bg-amber-100 border border-amber-300 flex items-center space-x-1.5 transition-all cursor-pointer whitespace-nowrap" title="Mostra prima le etichette non consumate con scadenza più vicina">
+                <i data-lucide="clock-alert" class="w-3.5 h-3.5"></i>
+                <span>Scadenza ravvicinata</span>
+              </button>
+              <select id="labels-sort-select" onchange="onLabelsSortChange()" class="px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-slate-700 font-semibold cursor-pointer">
+                <option value="recent">Ordina: Più recenti</option>
+                <option value="scadenza_attive">Scadenza più vicina (solo attive)</option>
+                <option value="scadenza_asc">Scadenza più vicina (tutte)</option>
+              </select>
               <div class="flex items-center space-x-1">
                 <span class="text-slate-500">Dal:</span>
                 <input type="date" id="labels-date-from" onchange="loadHaccpLabelsHistory()" class="px-2 py-1 rounded-lg border border-slate-300">
@@ -1460,7 +1469,7 @@
                 <span class="text-slate-500">Al:</span>
                 <input type="date" id="labels-date-to" onchange="loadHaccpLabelsHistory()" class="px-2 py-1 rounded-lg border border-slate-300">
               </div>
-              <button onclick="resetLabelSearchFilters()" class="px-2.5 py-1 text-slate-600 hover:bg-slate-100 rounded-lg border border-slate-200">
+              <button onclick="resetLabelSearchFilters()" class="px-2.5 py-1 text-slate-600 hover:bg-slate-100 rounded-lg border border-slate-200 cursor-pointer">
                 Azzera filtri
               </button>
             </div>
@@ -4115,6 +4124,6 @@
 
   <!-- Scripts (con parametro versione per forzare il refresh della cache browser) -->
   <script src="/static/js/clabel_printer.js?v=20261205_food_label_2x_v6"></script>
-  <script src="/static/js/app.js?v=20261207_fridge_alert_summary_v35"></script>
+  <script src="/static/js/app.js?v=20261207_labels_expiry_sort_v36"></script>
 </body>
 </html>
