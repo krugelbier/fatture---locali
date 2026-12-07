@@ -3810,7 +3810,7 @@ function renderTabSpecificAlerts() {
             <i data-lucide="alert-triangle" class="w-5 h-5 text-rose-600 flex-shrink-0"></i>
             <div>
               <strong class="font-black text-rose-900 block">${matchingAlerts.length === 1 ? 'Attenzione: controllo in scadenza oggi o scaduto per questa scheda' : `Attenzione: ${matchingAlerts.length} controlli in scadenza oggi o scaduti per questa scheda`}</strong>
-              <span class="text-rose-800">${matchingAlerts.map(a => `${a.nome_attrezzatura}: ${a.overdue_text}`).join(' • ')}</span>
+              <span class="text-rose-800">${matchingAlerts.map(a => a.is_group_summary ? escapeHtml(a.messaggio || `${a.nome_attrezzatura}: ${a.overdue_text}`) : `${escapeHtml(a.nome_attrezzatura)}: ${escapeHtml(a.overdue_text)}`).join(' • ')}</span>
             </div>
           </div>
           <span class="text-[11px] font-bold text-rose-700 bg-rose-100 px-2 py-1 rounded-lg flex-shrink-0">Registrazione richiesta</span>

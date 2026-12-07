@@ -2145,13 +2145,14 @@ def get_haccp_alerts(
                     "messaggio": f"Pulizia cappa: {overdue_txt.lower()} (Ultima: {last_date.strftime('%d/%m/%Y')})"
                 })
 
-    # 2. Controllo Frigoriferi CUCINA (controllo giornaliero su data, senza orario)
+    # 2. Controllo Frigoriferi CUCINA (un unico avviso cumulativo se almeno un frigo è scaduto/da registrare)
     if (
         user_has_permission(user, sede_id, "haccp.temp.view")
         or user_has_permission(user, sede_id, "haccp.temp.record")
         or user_has_permission(user, sede_id, "haccp.temp.bulk_record")
     ):
         cursor.execute("SELECT id, nome FROM haccp_frigoriferi WHERE sede_id = ? AND is_active = 1 AND COALESCE(area, 'cucina') = 'cucina'", (sede_id,))
+        cucina_overdue = []
         for fr in cursor.fetchall():
             cursor.execute("""
                 SELECT data_controllo, ora_controllo, temperatura, esito
@@ -2162,37 +2163,36 @@ def get_haccp_alerts(
             """, (fr["id"],))
             t_row = cursor.fetchone()
             if not t_row:
-                alerts.append({
-                    "id": f"alert-fridge-{fr['id']}-never",
-                    "tipo": "temp",
-                    "tab": "temp",
-                    "titolo": "Controllo temperatura frigorifero",
-                    "target_id": fr["id"],
-                    "nome_attrezzatura": fr["nome"],
-                    "is_first_time": True,
-                    "ultima_registrazione": None,
-                    "scadenza": None,
-                    "overdue_text": "Prima registrazione da effettuare",
-                    "messaggio": f"Frigorifero '{fr['nome']}': Prima registrazione da effettuare"
-                })
+                cucina_overdue.append({"id": fr["id"], "nome": fr["nome"], "is_first_time": True, "days_late": 0})
             else:
                 last_date = _parse_date_only(t_row["data_controllo"])
                 deadline_date = last_date + timedelta(days=1)
-                is_due, _, overdue_txt = _eval_daily_deadline(deadline_date, today, feminine=False)
+                is_due, days_late, _ = _eval_daily_deadline(deadline_date, today, feminine=False)
                 if is_due:
-                    alerts.append({
-                        "id": f"alert-fridge-{fr['id']}-overdue",
-                        "tipo": "temp",
-                        "tab": "temp",
-                        "titolo": "Controllo temperatura frigorifero",
-                        "target_id": fr["id"],
-                        "nome_attrezzatura": fr["nome"],
-                        "is_first_time": False,
-                        "ultima_registrazione": t_row["data_controllo"],
-                        "scadenza": deadline_date.strftime("%Y-%m-%d"),
-                        "overdue_text": overdue_txt,
-                        "messaggio": f"Frigorifero '{fr['nome']}': {overdue_txt.lower()} (Ultimo: {last_date.strftime('%d/%m/%Y')})"
-                    })
+                    cucina_overdue.append({"id": fr["id"], "nome": fr["nome"], "is_first_time": False, "days_late": days_late})
+
+        if cucina_overdue:
+            cnt = len(cucina_overdue)
+            has_past = any((not x["is_first_time"]) and x["days_late"] > 0 for x in cucina_overdue)
+            has_today = any((not x["is_first_time"]) and x["days_late"] == 0 for x in cucina_overdue)
+            badge_txt = "Scadute" if has_past else ("In scadenza oggi" if has_today else "Da registrare")
+            cnt_lbl = "1 frigorifero da registrare" if cnt == 1 else f"{cnt} frigoriferi da registrare"
+            alerts.append({
+                "id": "alert-fridges-cucina-summary",
+                "tipo": "temp",
+                "tab": "temp",
+                "area": "cucina",
+                "is_group_summary": True,
+                "scaduti_count": cnt,
+                "titolo": "Temperature Frigoriferi Cucina",
+                "target_id": None,
+                "nome_attrezzatura": "Temperature Frigoriferi Cucina",
+                "is_first_time": False,
+                "ultima_registrazione": None,
+                "scadenza": None,
+                "overdue_text": badge_txt,
+                "messaggio": f"Sono scadute le registrazioni dei frigoriferi Cucina ({cnt_lbl})"
+            })
 
     # 3. Cambio Olio Friggitrici (cadenza 7 giorni su data, senza orario)
     if user_has_permission(user, sede_id, "haccp.oil.view") or user_has_permission(user, sede_id, "haccp.oil.record"):
@@ -2512,13 +2512,14 @@ def get_haccp_alerts(
                         "messaggio": f"Mobile Bar '{mb['codice']} - {mb['nome']}': pulizia {overdue_txt.lower()} (Ultima: {last_date.strftime('%d/%m/%Y')})"
                     })
 
-    # 10. HACCP BAR - Controllo Temperature Frigoriferi Bar (controllo giornaliero su data, senza orario)
+    # 10. HACCP BAR - Controllo Temperature Frigoriferi Bar (un unico avviso cumulativo se almeno un frigo Bar è scaduto/da registrare)
     if (
         user_has_permission(user, sede_id, "haccp.bar.temp.view")
         or user_has_permission(user, sede_id, "haccp.bar.temp.record")
         or user_has_permission(user, sede_id, "haccp.bar.temp.bulk_record")
     ):
         cursor.execute("SELECT id, nome FROM haccp_frigoriferi WHERE sede_id = ? AND is_active = 1 AND area = 'bar'", (sede_id,))
+        bar_overdue = []
         for fr in cursor.fetchall():
             cursor.execute("""
                 SELECT data_controllo, ora_controllo, temperatura, esito
@@ -2529,39 +2530,36 @@ def get_haccp_alerts(
             """, (fr["id"],))
             t_row = cursor.fetchone()
             if not t_row:
-                alerts.append({
-                    "id": f"alert-bar-fridge-{fr['id']}-never",
-                    "tipo": "bar_temp",
-                    "tab": "bar_temp",
-                    "area": "bar",
-                    "titolo": "Controllo temperatura frigorifero Bar",
-                    "target_id": fr["id"],
-                    "nome_attrezzatura": f"Bar – {fr['nome']}",
-                    "is_first_time": True,
-                    "ultima_registrazione": None,
-                    "scadenza": None,
-                    "overdue_text": "Prima registrazione da effettuare",
-                    "messaggio": f"Frigorifero Bar '{fr['nome']}': Prima registrazione da effettuare"
-                })
+                bar_overdue.append({"id": fr["id"], "nome": fr["nome"], "is_first_time": True, "days_late": 0})
             else:
                 last_date = _parse_date_only(t_row["data_controllo"])
                 deadline_date = last_date + timedelta(days=1)
-                is_due, _, overdue_txt = _eval_daily_deadline(deadline_date, today, feminine=False)
+                is_due, days_late, _ = _eval_daily_deadline(deadline_date, today, feminine=False)
                 if is_due:
-                    alerts.append({
-                        "id": f"alert-bar-fridge-{fr['id']}-overdue",
-                        "tipo": "bar_temp",
-                        "tab": "bar_temp",
-                        "area": "bar",
-                        "titolo": "Controllo temperatura frigorifero Bar",
-                        "target_id": fr["id"],
-                        "nome_attrezzatura": f"Bar – {fr['nome']}",
-                        "is_first_time": False,
-                        "ultima_registrazione": t_row["data_controllo"],
-                        "scadenza": deadline_date.strftime("%Y-%m-%d"),
-                        "overdue_text": overdue_txt,
-                        "messaggio": f"Frigorifero Bar '{fr['nome']}': {overdue_txt.lower()} (Ultimo: {last_date.strftime('%d/%m/%Y')})"
-                    })
+                    bar_overdue.append({"id": fr["id"], "nome": fr["nome"], "is_first_time": False, "days_late": days_late})
+
+        if bar_overdue:
+            cnt = len(bar_overdue)
+            has_past = any((not x["is_first_time"]) and x["days_late"] > 0 for x in bar_overdue)
+            has_today = any((not x["is_first_time"]) and x["days_late"] == 0 for x in bar_overdue)
+            badge_txt = "Scadute" if has_past else ("In scadenza oggi" if has_today else "Da registrare")
+            cnt_lbl = "1 frigorifero da registrare" if cnt == 1 else f"{cnt} frigoriferi da registrare"
+            alerts.append({
+                "id": "alert-fridges-bar-summary",
+                "tipo": "bar_temp",
+                "tab": "bar_temp",
+                "area": "bar",
+                "is_group_summary": True,
+                "scaduti_count": cnt,
+                "titolo": "Temperature Frigoriferi Bar",
+                "target_id": None,
+                "nome_attrezzatura": "Temperature Frigoriferi Bar",
+                "is_first_time": False,
+                "ultima_registrazione": None,
+                "scadenza": None,
+                "overdue_text": badge_txt,
+                "messaggio": f"Sono scadute le registrazioni dei frigoriferi Bar ({cnt_lbl})"
+            })
 
     # Assicura che ogni alert abbia il campo 'area' ('cucina' di default)
     for a in alerts:
