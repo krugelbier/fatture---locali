@@ -493,6 +493,60 @@ def mark_lot_consumed(lot_id: int, user: dict = Depends(get_current_user)):
         "message": f"Lotto {lot['lotto_interno']} ({lot['prodotto']}) contrassegnato come consumato/smaltito."
     }
 
+@router.delete("/labels/lots/{lot_id}")
+def delete_label_lot(lot_id: int, user: dict = Depends(get_current_user)):
+    """Elimina definitivamente un lotto registrato e tutte le relative etichette dallo storico."""
+    conn = get_db()
+    cursor = conn.cursor()
+    cursor.execute("SELECT id, sede_id, lotto_interno, prodotto FROM haccp_lotti WHERE id = ?", (lot_id,))
+    lot = cursor.fetchone()
+    if not lot:
+        conn.close()
+        raise HTTPException(status_code=404, detail="Lotto/etichetta non trovato nello storico.")
+
+    verify_sede_permission(user, lot["sede_id"], "haccp.labels.create")
+    cursor.execute("DELETE FROM haccp_etichette WHERE lotto_id = ?", (lot_id,))
+    cursor.execute("DELETE FROM haccp_lotti WHERE id = ?", (lot_id,))
+    conn.commit()
+    conn.close()
+    return {
+        "success": True,
+        "lot_id": lot_id,
+        "lotto_interno": lot["lotto_interno"],
+        "message": f"Etichetta / Lotto {lot['lotto_interno']} ({lot['prodotto']}) eliminato dallo storico."
+    }
+
+@router.delete("/labels/{label_id}")
+def delete_single_label(label_id: int, user: dict = Depends(get_current_user)):
+    """Elimina una singola etichetta dallo storico (inclusi record legacy senza lotto_id)."""
+    conn = get_db()
+    cursor = conn.cursor()
+    cursor.execute("SELECT id, sede_id, lotto_id, prodotto, lotto_interno FROM haccp_etichette WHERE id = ?", (label_id,))
+    lbl = cursor.fetchone()
+    if not lbl:
+        conn.close()
+        raise HTTPException(status_code=404, detail="Etichetta non trovata nello storico.")
+
+    verify_sede_permission(user, lbl["sede_id"], "haccp.labels.create")
+    lot_id = lbl["lotto_id"]
+    cursor.execute("DELETE FROM haccp_etichette WHERE id = ?", (label_id,))
+
+    if lot_id:
+        cursor.execute("SELECT COUNT(*) FROM haccp_etichette WHERE lotto_id = ?", (lot_id,))
+        remaining = cursor.fetchone()[0]
+        if remaining == 0:
+            cursor.execute("DELETE FROM haccp_lotti WHERE id = ?", (lot_id,))
+        else:
+            cursor.execute("UPDATE haccp_lotti SET numero_pezzi = ? WHERE id = ?", (remaining, lot_id))
+
+    conn.commit()
+    conn.close()
+    return {
+        "success": True,
+        "label_id": label_id,
+        "message": f"Etichetta '{lbl['prodotto']}' eliminata dallo storico."
+    }
+
 
 # ========================================================
 # 2. HACCP - TEMPERATURE FRIGORIFERI (CUCINA & BAR - MODIFICA NOME & TEMPERATURA MANTENENDO ID)

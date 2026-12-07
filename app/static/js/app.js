@@ -1451,6 +1451,12 @@ async function loadHaccpLabelsHistory() {
                 <span>Pezzi...</span>
               </button>
             `}
+            ${userHasPermission('haccp.labels.create') ? `
+              <button onclick="handleDeleteHistoryLabel(${lotId}, ${isLegacy})" class="px-2 py-1 rounded-lg text-xs font-bold text-red-700 bg-red-50 hover:bg-red-100 border border-red-200 flex items-center space-x-1 transition-all cursor-pointer" title="Elimina definitivamente dallo storico">
+                <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+                <span>Elimina</span>
+              </button>
+            ` : ''}
           </div>
         </td>
       `;
@@ -1460,6 +1466,50 @@ async function loadHaccpLabelsHistory() {
     lucide.createIcons();
   } catch (err) {
     console.error('Errore storico etichette:', err);
+  }
+}
+
+async function handleDeleteHistoryLabel(id, isLegacy = false) {
+  if (!userHasPermission('haccp.labels.create')) {
+    showToast('Non hai il permesso di eliminare etichette dallo storico.', 'error');
+    return;
+  }
+
+  const lot = cachedHistoryLots.find(l => (isLegacy ? l.id === id : (l.lotto_id || l.id) === id));
+  const prodName = lot ? (lot.prodotto_nome || lot.prodotto || 'Prodotto') : 'questa etichetta';
+  const lotCode = lot && lot.lotto_interno ? ` (${lot.lotto_interno})` : '';
+
+  if (!confirm(`Vuoi eliminare definitivamente dallo storico l'etichetta "${prodName}"${lotCode}?\n\nVerranno rimossi anche eventuali avvisi di scadenza associati. L'operazione non è annullabile.`)) {
+    return;
+  }
+
+  try {
+    const endpoint = isLegacy ? `/api/haccp/labels/${id}` : `/api/haccp/labels/lots/${id}`;
+    const res = await authFetch(endpoint, { method: 'DELETE' });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      throw new Error(data.detail || 'Errore durante l\'eliminazione dell\'etichetta.');
+    }
+
+    // Se corrispondeva all'ultimo lotto salvato in memoria, nasconde il box di ristampa rapida
+    if (cachedLastSavedLotLabels && cachedLastSavedLotLabels.length > 0) {
+      const firstSaved = cachedLastSavedLotLabels[0];
+      if ((!isLegacy && firstSaved.lotto_id === id) || (isLegacy && firstSaved.id === id)) {
+        cachedLastSavedLotLabels = [];
+        const resBox = document.getElementById('label-save-result-box');
+        if (resBox) resBox.classList.add('hidden');
+      }
+    }
+
+    showToast(data.message || 'Etichetta eliminata dallo storico.', 'success');
+    loadHaccpLabelsHistory();
+    loadLabelsExpiringAlert();
+    if (typeof loadHaccpAlerts === 'function') {
+      loadHaccpAlerts();
+    }
+  } catch (err) {
+    console.error('Errore eliminazione etichetta storico:', err);
+    showToast(err.message || 'Impossibile eliminare l\'etichetta.', 'error');
   }
 }
 
