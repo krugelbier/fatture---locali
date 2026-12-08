@@ -14,6 +14,104 @@ from app.services.auth_service import user_has_permission
 
 router = APIRouter(prefix="/api/invoices", tags=["Fatture"])
 
+_MONTHS_FULL_IT = [
+    "", "Gennaio", "Febbraio", "Marzo", "Aprile", "Maggio", "Giugno",
+    "Luglio", "Agosto", "Settembre", "Ottobre", "Novembre", "Dicembre"
+]
+_MONTHS_SHORT_IT = [
+    "", "Gen", "Feb", "Mar", "Apr", "Mag", "Giu",
+    "Lug", "Ago", "Set", "Ott", "Nov", "Dic"
+]
+
+def _format_ddmmyyyy(iso_date: str) -> str:
+    s = str(iso_date or "")[:10]
+    parts = s.split("-")
+    if len(parts) == 3:
+        return f"{parts[2]}/{parts[1]}/{parts[0]}"
+    return s
+
+def _compute_min_price_period(storico: List[Dict[str, Any]], prezzo_min: float, prezzo_max: float) -> Dict[str, Optional[str]]:
+    """
+    Calcola il periodo leggibile in italiano in cui il prodotto ha registrato il prezzo più basso.
+    """
+    min_dates_set = set()
+    for h in storico:
+        p = float(h.get("prezzo_unitario_netto") or 0.0)
+        d = str(h.get("data_documento") or "")[:10]
+        if len(d) == 10 and abs(p - prezzo_min) <= 0.0005:
+            min_dates_set.add(d)
+
+    if not min_dates_set:
+        return {
+            "periodo_prezzo_min": "--",
+            "periodo_prezzo_min_dettaglio": "",
+            "data_prezzo_min_prima": None,
+            "data_prezzo_min_ultima": None,
+        }
+
+    min_dates = sorted(min_dates_set)
+    first_d = min_dates[0]
+    last_d = min_dates[-1]
+    is_constant = (len(storico) > 1 and (prezzo_max - prezzo_min) <= 0.0005)
+
+    ym_pairs = []
+    for d in min_dates:
+        try:
+            y, m, _ = map(int, d.split("-"))
+            if 1 <= m <= 12 and (y, m) not in ym_pairs:
+                ym_pairs.append((y, m))
+        except Exception:
+            pass
+
+    if not ym_pairs:
+        return {
+            "periodo_prezzo_min": _format_ddmmyyyy(first_d),
+            "periodo_prezzo_min_dettaglio": "",
+            "data_prezzo_min_prima": first_d,
+            "data_prezzo_min_ultima": last_d,
+        }
+
+    if len(ym_pairs) == 1:
+        y, m = ym_pairs[0]
+        periodo = f"{_MONTHS_FULL_IT[m]} {y}"
+        if len(min_dates) == 1:
+            dettaglio = _format_ddmmyyyy(first_d)
+        elif is_constant:
+            dettaglio = f"Prezzo costante ({_format_ddmmyyyy(first_d)} – {_format_ddmmyyyy(last_d)})"
+        else:
+            dettaglio = f"{_format_ddmmyyyy(first_d)} – {_format_ddmmyyyy(last_d)}"
+    else:
+        # Verifica se i mesi sono contigui
+        month_indices = [y * 12 + (m - 1) for y, m in ym_pairs]
+        is_contiguous = all(month_indices[i + 1] - month_indices[i] == 1 for i in range(len(month_indices) - 1))
+        y1, m1 = ym_pairs[0]
+        y_last, m_last = ym_pairs[-1]
+        same_year = (y1 == y_last)
+
+        if len(ym_pairs) <= 3 and not is_contiguous:
+            if same_year:
+                periodo = ", ".join(_MONTHS_SHORT_IT[m] for _, m in ym_pairs) + f" {y1}"
+            else:
+                periodo = ", ".join(f"{_MONTHS_SHORT_IT[m]} {y}" for y, m in ym_pairs)
+        else:
+            if same_year:
+                periodo = f"{_MONTHS_SHORT_IT[m1]} – {_MONTHS_SHORT_IT[m_last]} {y1}"
+            else:
+                periodo = f"{_MONTHS_SHORT_IT[m1]} {y1} – {_MONTHS_SHORT_IT[m_last]} {y_last}"
+
+        if is_constant:
+            dettaglio = f"Prezzo costante ({_format_ddmmyyyy(first_d)} – {_format_ddmmyyyy(last_d)})"
+        else:
+            dettaglio = f"{_format_ddmmyyyy(first_d)} – {_format_ddmmyyyy(last_d)}"
+
+    return {
+        "periodo_prezzo_min": periodo,
+        "periodo_prezzo_min_dettaglio": dettaglio,
+        "data_prezzo_min_prima": first_d,
+        "data_prezzo_min_ultima": last_d,
+    }
+
+
 def _get_allowed_invoice_sede_ids(user: dict) -> List[int]:
     if user.get("is_admin"):
         return []
@@ -349,15 +447,22 @@ def get_supplier_products(
         qty_tot = p_entry["quantita_totale"]
         tot_speso = p_entry["totale_speso"]
         tot_spend_supplier += tot_speso
-        avg_price = round(tot_speso / qty_tot, 4) if qty_tot > 0 else round(p_entry["prezzo_min"], 4)
+        p_min = round(p_entry["prezzo_min"], 4)
+        p_max = round(p_entry["prezzo_max"], 4)
+        avg_price = round(tot_speso / qty_tot, 4) if qty_tot > 0 else p_min
+        period_info = _compute_min_price_period(p_entry["storico"], p_min, p_max)
 
         products_list.append({
             "nome": p_entry["nome"],
             "codice_articolo": p_entry["codice_articolo"],
             "unita_misura": p_entry["unita_misura"],
-            "prezzo_min": round(p_entry["prezzo_min"], 4),
+            "prezzo_min": p_min,
             "prezzo_medio": avg_price,
-            "prezzo_max": round(p_entry["prezzo_max"], 4),
+            "prezzo_max": p_max,
+            "periodo_prezzo_min": period_info["periodo_prezzo_min"],
+            "periodo_prezzo_min_dettaglio": period_info["periodo_prezzo_min_dettaglio"],
+            "data_prezzo_min_prima": period_info["data_prezzo_min_prima"],
+            "data_prezzo_min_ultima": period_info["data_prezzo_min_ultima"],
             "quantita_totale": round(qty_tot, 3),
             "totale_speso": round(tot_speso, 2),
             "num_acquisti": p_entry["num_acquisti"],

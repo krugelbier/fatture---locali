@@ -1036,7 +1036,7 @@ async function loadSelectedSupplierProducts() {
 
   const tbody = document.getElementById('supplier-products-table-body');
   if (!tbody) return;
-  tbody.innerHTML = `<tr><td colspan="5" class="py-10 text-center text-slate-400 text-xs">Analisi prodotti del fornitore...</td></tr>`;
+  tbody.innerHTML = `<tr><td colspan="6" class="py-10 text-center text-slate-400 text-xs">Analisi prodotti del fornitore...</td></tr>`;
 
   const search = (document.getElementById('supplier-products-search')?.value || '').trim();
   const dateFrom = document.getElementById('supplier-products-date-from')?.value || '';
@@ -1093,7 +1093,7 @@ async function loadSelectedSupplierProducts() {
     if (products.length === 0) {
       tbody.innerHTML = `
         <tr>
-          <td colspan="5" class="py-10 text-center text-slate-400 text-xs">
+          <td colspan="6" class="py-10 text-center text-slate-400 text-xs">
             Nessun prodotto trovato per questo fornitore con i filtri selezionati.
           </td>
         </tr>
@@ -1109,6 +1109,9 @@ async function loadSelectedSupplierProducts() {
       tr.onclick = () => toggleSupplierProductHistory(idx);
 
       const hasVariation = p.prezzo_max > p.prezzo_min + 0.0001;
+      const periodLabel = p.periodo_prezzo_min || '--';
+      const periodDetail = p.periodo_prezzo_min_dettaglio || '';
+
       tr.innerHTML = `
         <td class="py-3 px-4">
           <div class="flex items-start space-x-2">
@@ -1126,6 +1129,13 @@ async function loadSelectedSupplierProducts() {
         <td class="py-3 px-4 text-right whitespace-nowrap">
           <span class="font-mono font-bold text-emerald-700 text-sm">${formatUnitPrice(p.prezzo_min)}</span>
           <span class="block text-[10px] text-slate-400">al ${escapeHtml(p.unita_misura)}</span>
+        </td>
+        <td class="py-3 px-4 text-left bg-emerald-50/40 whitespace-nowrap">
+          <span class="inline-flex items-center space-x-1 px-2 py-0.5 rounded-md bg-emerald-100/80 text-emerald-900 border border-emerald-200 font-bold text-xs">
+            <i data-lucide="calendar" class="w-3 h-3 text-emerald-700"></i>
+            <span>${escapeHtml(periodLabel)}</span>
+          </span>
+          ${periodDetail ? `<span class="block text-[10px] text-emerald-800/80 font-mono mt-0.5">${escapeHtml(periodDetail)}</span>` : ''}
         </td>
         <td class="py-3 px-4 text-right whitespace-nowrap bg-amber-50/50">
           <span class="font-mono font-black text-amber-900 text-sm">${formatUnitPrice(p.prezzo_medio)}</span>
@@ -1147,8 +1157,10 @@ async function loadSelectedSupplierProducts() {
       const histTr = document.createElement('tr');
       histTr.id = `prod-hist-row-${idx}`;
       histTr.className = 'hidden bg-slate-50/90';
-      const rowsHtml = (p.storico || []).map(h => `
-        <tr class="border-t border-slate-200/70">
+      const rowsHtml = (p.storico || []).map(h => {
+        const isMinRow = Math.abs((h.prezzo_unitario_netto || 0) - (p.prezzo_min || 0)) <= 0.0005;
+        return `
+        <tr class="border-t border-slate-200/70 ${isMinRow && hasVariation ? 'bg-emerald-50/50' : ''}">
           <td class="py-1.5 px-3 font-mono text-slate-700">${formatDisplayDate(h.data_documento)}</td>
           <td class="py-1.5 px-3 font-mono text-slate-700">
             <button type="button" onclick="event.stopPropagation(); openInvoiceDetail(${h.documento_id})" class="text-indigo-700 hover:underline font-semibold cursor-pointer">
@@ -1156,13 +1168,17 @@ async function loadSelectedSupplierProducts() {
             </button>
           </td>
           <td class="py-1.5 px-3 text-right font-mono font-semibold text-slate-800">${formatQty(h.quantita)} ${escapeHtml(h.unita_misura)}</td>
-          <td class="py-1.5 px-3 text-right font-mono font-bold text-slate-900">${formatUnitPrice(h.prezzo_unitario_netto)} / ${escapeHtml(h.unita_misura)}</td>
+          <td class="py-1.5 px-3 text-right font-mono font-bold ${isMinRow ? 'text-emerald-700' : 'text-slate-900'}">
+            ${formatUnitPrice(h.prezzo_unitario_netto)} / ${escapeHtml(h.unita_misura)}
+            ${isMinRow && hasVariation ? '<span class="ml-1 px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 text-[9px] font-bold">MIN</span>' : ''}
+          </td>
           <td class="py-1.5 px-3 text-right font-mono text-slate-600">${formatCurrency(h.prezzo_totale_netto)}</td>
         </tr>
-      `).join('');
+      `;
+      }).join('');
 
       histTr.innerHTML = `
-        <td colspan="5" class="px-6 py-3">
+        <td colspan="6" class="px-6 py-3">
           <div class="rounded-xl border border-slate-200 bg-white overflow-hidden">
             <table class="w-full text-left text-xs border-collapse">
               <thead>
@@ -1185,7 +1201,7 @@ async function loadSelectedSupplierProducts() {
     lucide.createIcons();
   } catch (err) {
     console.error('Errore caricamento prodotti fornitore:', err);
-    tbody.innerHTML = `<tr><td colspan="5" class="py-8 text-center text-rose-500 text-xs">Errore durante il caricamento dei prodotti del fornitore.</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="6" class="py-8 text-center text-rose-500 text-xs">Errore durante il caricamento dei prodotti del fornitore.</td></tr>`;
   }
 }
 
