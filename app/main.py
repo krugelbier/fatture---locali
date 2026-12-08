@@ -71,6 +71,17 @@ DEMO_INVOICE_FILENAMES = (
     "Fattura_07_Partesa_Krugel_Prezzi_Precedenti.xml",
 )
 
+DEMO_LABEL_PRODUCTS = (
+    ("Sugo al Pomodoro Fresco", "Primi piatti"),
+    ("Ragù di Carne Cotto", "Carni e condimenti"),
+    ("Impasto Pizza / Palle Lievitate", "Pizzeria"),
+    ("Verdure Cotte Grigliate", "Contorni"),
+    ("Carne Cotta Porzionata", "Secondi piatti"),
+    ("Dolci Fatti in Casa (Tiramisù)", "Pasticceria"),
+    ("Salumi Affettati Sottovuoto", "Salumi e formaggi"),
+    ("Brodo di Carne Fresco", "Cucina base"),
+)
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     init_db()
@@ -81,9 +92,18 @@ async def lifespan(app: FastAPI):
         placeholders = ",".join(["?"] * len(DEMO_INVOICE_FILENAMES))
         cur = conn.cursor()
         cur.execute(f"DELETE FROM documenti WHERE filename IN ({placeholders})", DEMO_INVOICE_FILENAMES)
-        if cur.rowcount > 0:
+        deleted_inv = cur.rowcount
+        # Rimuove gli 8 prodotti etichette demo pre-inseriti preservando tutti i prodotti aggiunti dall'utente
+        deleted_prods = 0
+        for nome_demo, cat_demo in DEMO_LABEL_PRODUCTS:
+            cur.execute(
+                "DELETE FROM haccp_prodotti_etichette WHERE nome_prodotto = ? AND categoria = ?",
+                (nome_demo, cat_demo),
+            )
+            deleted_prods += cur.rowcount
+        if deleted_inv > 0 or deleted_prods > 0:
             conn.commit()
-            print(f"[Fatture] Rimosse {cur.rowcount} fatture demo/test all'avvio.")
+            print(f"[Startup] Pulizia demo: {deleted_inv} fatture demo, {deleted_prods} prodotti etichette demo rimossi.")
         conn.close()
     except Exception as e:
         print(f"[Startup] Errore pulizia iniziale: {e}")

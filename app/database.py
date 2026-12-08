@@ -830,25 +830,7 @@ def seed_default_haccp(cursor):
             VALUES (1, ?, ?, ?, 'Amministratore di Sistema', 'Attivazione iniziale Friggitrice 3')
         """, (f3_id, now_d, now_t))
 
-    # Inizializza Prodotti di preparazione etichette (con 48 ore preconfigurate)
-    for sede_id in [1, 2]:
-        cursor.execute("SELECT COUNT(*) as cnt FROM haccp_prodotti_etichette WHERE sede_id = ?", (sede_id,))
-        if cursor.fetchone()["cnt"] == 0:
-            prod_etichette = [
-                ("Sugo al Pomodoro Fresco", 48, "Primi piatti"),
-                ("Ragù di Carne Cotto", 48, "Carni e condimenti"),
-                ("Impasto Pizza / Palle Lievitate", 48, "Pizzeria"),
-                ("Verdure Cotte Grigliate", 48, "Contorni"),
-                ("Carne Cotta Porzionata", 48, "Secondi piatti"),
-                ("Dolci Fatti in Casa (Tiramisù)", 48, "Pasticceria"),
-                ("Salumi Affettati Sottovuoto", 72, "Salumi e formaggi"),
-                ("Brodo di Carne Fresco", 24, "Cucina base")
-            ]
-            for nome, durata, cat in prod_etichette:
-                cursor.execute("""
-                INSERT INTO haccp_prodotti_etichette (sede_id, nome_prodotto, durata_ore, categoria)
-                VALUES (?, ?, ?, ?)
-                """, (sede_id, nome, durata, cat))
+    # Prodotti etichette HACCP: non pre-popolare prodotti demo (ogni locale inserisce i propri)
 
     # Inizializza Mobili & Piani di Lavoro di default per ciascun locale se assenti
     mobili_sede1 = [
