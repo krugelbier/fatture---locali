@@ -4,7 +4,7 @@ import sqlite3
 import zipfile
 import io
 import os
-from typing import Dict, Any, List, Tuple
+from typing import Dict, Any, List, Tuple, Optional
 from app.services.importer.base import InvoiceImportProvider
 from app.services.xml_parser import FatturaPAParser
 from app.services.assignment_engine import AssignmentEngine
@@ -17,7 +17,7 @@ class XmlFileImporter(InvoiceImportProvider):
         return {"status": "OK", "message": "Importatore file XML e archivi ZIP pronto all'uso"}
 
     @classmethod
-    def process_zip_bytes(cls, conn: sqlite3.Connection, zip_bytes: bytes, zip_filename: str) -> Dict[str, Any]:
+    def process_zip_bytes(cls, conn: sqlite3.Connection, zip_bytes: bytes, zip_filename: str, default_sede_id: Optional[int] = None) -> Dict[str, Any]:
         """
         Decomprime un archivio ZIP in memoria ed elabora tutte le fatture XML / P7M
         in esso contenute (anche in sottocartelle), gestendo duplicati e statistiche.
@@ -44,7 +44,7 @@ class XmlFileImporter(InvoiceImportProvider):
                         base_name = os.path.basename(member.filename)
                         
                         try:
-                            res = cls.process_file_bytes(conn, file_data, base_name)
+                            res = cls.process_file_bytes(conn, file_data, base_name, default_sede_id=default_sede_id)
                             results.append(res)
                             if res.get("is_duplicate"):
                                 duplicates += 1
@@ -64,7 +64,7 @@ class XmlFileImporter(InvoiceImportProvider):
                     # Supporto anche per zip annidati (zip dentro zip)
                     elif fname_lower.endswith(".zip"):
                         nested_zip_bytes = zf.read(member.filename)
-                        nested_res = cls.process_zip_bytes(conn, nested_zip_bytes, os.path.basename(member.filename))
+                        nested_res = cls.process_zip_bytes(conn, nested_zip_bytes, os.path.basename(member.filename), default_sede_id=default_sede_id)
                         imported += nested_res.get("imported", 0)
                         duplicates += nested_res.get("duplicates", 0)
                         errors += nested_res.get("errors", 0)
@@ -97,7 +97,7 @@ class XmlFileImporter(InvoiceImportProvider):
         }
 
     @classmethod
-    def process_file_bytes(cls, conn: sqlite3.Connection, file_bytes: bytes, filename: str) -> Dict[str, Any]:
+    def process_file_bytes(cls, conn: sqlite3.Connection, file_bytes: bytes, filename: str, default_sede_id: Optional[int] = None) -> Dict[str, Any]:
         """
         Elabora un singolo file XML o P7M, controlla i duplicati,
         valuta le sedi, mappa i prodotti e salva nel database.
@@ -155,6 +155,12 @@ class XmlFileImporter(InvoiceImportProvider):
         doc_metodo = assignment_result["metodo_assegnazione"]
         righe_con_sede = assignment_result["righe"]
 
+        # Se la sede non è stata dedotta automaticamente dall'XML, assegna subito alla sede attiva selezionata dall'utente
+        if doc_sede_id is None and default_sede_id is not None and doc_stato != "PARZIALE":
+            doc_sede_id = default_sede_id
+            doc_stato = "COMPLETA"
+            doc_metodo = "SEDE_ATTIVA"
+
         # 4. Carica mappature prodotti per associare le righe ai prodotti canonici
         cursor.execute("SELECT * FROM mappature_prodotto ORDER BY id ASC")
         mappings = [dict(row) for row in cursor.fetchall()]
@@ -193,9 +199,11 @@ class XmlFileImporter(InvoiceImportProvider):
             if prodotto_id:
                 righe_mappate += 1
 
-            # Determina sede riga (ereditata dal documento o dalla riga)
-            riga_sede_id = riga.get("sede_id") or doc_sede_id
-            riga_metodo = riga.get("metodo_assegnazione") or (doc_metodo if doc_sede_id else "DA_ASSEGNARE")
+            # Determina sede riga (ereditata dal documento o dalla riga o dalla sede attiva)
+            riga_sede_id = riga.get("sede_id") or doc_sede_id or default_sede_id
+            riga_metodo = riga.get("metodo_assegnazione") or (doc_metodo if riga_sede_id else "DA_ASSEGNARE")
+            tipo_cessione = (riga.get("tipo_cessione") or "").strip().upper()
+            riga_note = f"TIPO_CESSIONE:{tipo_cessione}" if tipo_cessione else None
 
             cursor.execute("""
                 INSERT INTO righe_fattura (
@@ -212,7 +220,7 @@ class XmlFileImporter(InvoiceImportProvider):
                 riga.get("sconto_importo", 0.0), riga["prezzo_unitario_netto"],
                 riga["prezzo_totale_netto"], riga.get("aliquota_iva", 0.0),
                 riga.get("riferimento_ddt_numero", ""), riga.get("riferimento_ddt_data", ""),
-                riga_sede_id, riga_metodo, prodotto_id, None
+                riga_sede_id, riga_metodo, prodotto_id, riga_note
             ))
             righe_salvate += 1
 

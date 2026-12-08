@@ -324,9 +324,9 @@
             <div class="w-14 h-14 rounded-2xl bg-[#0B0C10] text-[#F5C542] group-hover:scale-105 flex items-center justify-center transition-all mb-4 shadow-md ring-1 ring-amber-400/40">
               <i data-lucide="receipt-text" class="w-7 h-7"></i>
             </div>
-            <h3 class="text-xl font-black text-slate-900 group-hover:text-amber-700 transition-colors">Fatture e prezzi</h3>
+            <h3 class="text-xl font-black text-slate-900 group-hover:text-amber-700 transition-colors">Fatture</h3>
             <p class="text-xs text-slate-500 mt-2 leading-relaxed">
-              Consultazione fatture XML/P7M/ZIP, analisi acquisti degli ultimi 6 mesi, prezzi medi ponderati, minimi, massimi e conversioni confezioni.
+              Caricamento fatture XML/P7M/ZIP, elenco fornitori e prodotti in ordine alfabetico con prezzo minimo, medio, massimo e quantità fatturate.
             </p>
           </div>
           <div class="mt-6 pt-4 border-t border-slate-100 flex items-center justify-between text-xs font-bold text-amber-700">
@@ -433,239 +433,196 @@
     <main class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6">
 
       <!-- ======================================================== -->
-      <!-- CONTENUTI SEZIONE 1: FATTURE E PREZZI -->
+      <!-- CONTENUTI SEZIONE 1: FATTURE & ELENCO FORNITORI -->
       <!-- ======================================================== -->
-      <div id="section-invoices-content" class="space-y-6 hidden">
-        
-        <!-- 1.0 HUB PRINCIPALE FATTURE (GRIGLIA A PULSANTI/TESSERE) -->
-        <div id="invoices-hub-view" class="space-y-6">
-          <div class="flex flex-wrap items-center justify-between gap-3 bg-white p-5 rounded-2xl border border-slate-200 shadow-xs">
-            <div>
-              <h2 class="text-xl font-black text-slate-900">Menù Fatture e Controllo Prezzi</h2>
-              <p class="text-xs text-slate-500 mt-0.5">Analisi acquisti, archivio fatture elettroniche e smistamento per <span id="invoices-venue-label" class="font-bold text-slate-800">Krügel – Lavis</span></p>
-            </div>
-            <div class="flex items-center space-x-2">
-              <!-- Pulsante Importa XML / ZIP (condizionato da permesso fatture.import) -->
-              <button id="btn-open-upload-modal" onclick="openUploadModal()" class="inline-flex items-center space-x-1.5 px-4 py-2.5 text-xs font-bold rounded-xl text-white bg-slate-900 hover:bg-slate-800 shadow-sm transition-all cursor-pointer hidden">
-                <i data-lucide="upload" class="w-4 h-4"></i>
-                <span>Importa XML / ZIP</span>
-              </button>
-              <!-- Dati demo (riservato admin) -->
-              <button id="btn-load-demo" onclick="loadDemoData()" class="inline-flex items-center space-x-1.5 px-3.5 py-2.5 text-xs font-semibold rounded-xl text-slate-700 bg-slate-100 hover:bg-slate-200 border border-slate-200 transition-colors cursor-pointer hidden">
-                <i data-lucide="sparkles" class="w-4 h-4 text-amber-500"></i>
-                <span>Dati Demo</span>
-              </button>
-            </div>
+      <div id="section-invoices-content" class="space-y-5 hidden">
+
+        <!-- BARRA SUPERIORE FATTURE (SEMPRE VISIBILE) -->
+        <div class="flex flex-wrap items-center justify-between gap-3 bg-white p-4 sm:p-5 rounded-2xl border border-slate-200 shadow-xs">
+          <div>
+            <h2 class="text-xl font-black text-slate-900">Fatture &amp; Elenco Fornitori</h2>
+            <p class="text-xs text-slate-500 mt-0.5">
+              Prezzi e quantitativi estratti automaticamente dai file XML per <span id="invoices-venue-label" class="font-bold text-slate-800">Krügel – Lavis</span>
+            </p>
           </div>
-
-          <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-5">
-            <!-- Card 1: Analisi Acquisti -->
-            <div id="invoices-card-analytics" onclick="openInvoicesFunction('analytics')" class="bg-white p-5 rounded-2xl border-2 border-slate-200 hover:border-indigo-600 hover:shadow-xl transition-all cursor-pointer group flex flex-col justify-between active:scale-[0.98]">
-              <div>
-                <div class="w-12 h-12 rounded-xl bg-indigo-50 text-indigo-600 group-hover:bg-indigo-600 group-hover:text-white flex items-center justify-center transition-all mb-3 text-2xl shadow-xs">
-                  📊
-                </div>
-                <h3 class="text-base font-bold text-slate-900 group-hover:text-indigo-600 transition-colors">Analisi Acquisti</h3>
-                <p class="text-xs text-slate-500 mt-1 leading-relaxed">
-                  Grafici andamento spese per categoria, fornitori, prezzi medi ponderati, minimi e massimi.
-                </p>
-              </div>
-              <div class="mt-4 pt-3 border-t border-slate-100 flex items-center justify-between text-xs font-bold text-indigo-600">
-                <span>Apri analisi</span>
-                <i data-lucide="arrow-right" class="w-4 h-4 transform group-hover:translate-x-1 transition-transform"></i>
-              </div>
+          <div class="flex flex-wrap items-center gap-2">
+            <div class="inline-flex rounded-xl bg-slate-100 p-1 border border-slate-200">
+              <button type="button" id="btn-inv-mode-suppliers" onclick="openInvoicesView('suppliers')" class="px-3.5 py-2 text-xs font-bold rounded-lg bg-[#0B0C10] text-[#F5C542] shadow-xs flex items-center space-x-1.5 transition-all cursor-pointer">
+                <i data-lucide="truck" class="w-3.5 h-3.5"></i>
+                <span>Elenco Fornitori</span>
+              </button>
+              <button type="button" id="btn-inv-mode-documents" onclick="openInvoicesView('documents')" class="px-3.5 py-2 text-xs font-semibold rounded-lg text-slate-600 hover:text-slate-900 flex items-center space-x-1.5 transition-all cursor-pointer">
+                <i data-lucide="file-text" class="w-3.5 h-3.5"></i>
+                <span>Fatture Caricate</span>
+                <span id="nav-count-invoices" class="px-1.5 py-0.5 text-[10px] rounded-full bg-slate-200 text-slate-700 font-bold">0</span>
+              </button>
             </div>
-
-            <!-- Card 2: Archivio Fatture -->
-            <div id="invoices-card-invoices" onclick="openInvoicesFunction('invoices')" class="bg-white p-5 rounded-2xl border-2 border-slate-200 hover:border-emerald-600 hover:shadow-xl transition-all cursor-pointer group flex flex-col justify-between active:scale-[0.98]">
-              <div>
-                <div class="w-12 h-12 rounded-xl bg-emerald-50 text-emerald-600 group-hover:bg-emerald-600 group-hover:text-white flex items-center justify-center transition-all mb-3 text-2xl shadow-xs">
-                  📑
-                </div>
-                <div class="flex items-center justify-between">
-                  <h3 class="text-base font-bold text-slate-900 group-hover:text-emerald-700 transition-colors">Archivio Fatture</h3>
-                  <span id="nav-count-invoices" class="px-2 py-0.5 text-xs rounded-full bg-slate-100 text-slate-600 font-bold">0</span>
-                </div>
-                <p class="text-xs text-slate-500 mt-1 leading-relaxed">
-                  Consultazione fatture fornitori, dettagli documento, righe merci e totali importi.
-                </p>
-              </div>
-              <div class="mt-4 pt-3 border-t border-slate-100 flex items-center justify-between text-xs font-bold text-emerald-600">
-                <span>Apri archivio</span>
-                <i data-lucide="arrow-right" class="w-4 h-4 transform group-hover:translate-x-1 transition-transform"></i>
-              </div>
-            </div>
-
-            <!-- Card 3: Righe da Assegnare -->
-            <div id="invoices-card-unassigned" onclick="openInvoicesFunction('unassigned')" class="bg-white p-5 rounded-2xl border-2 border-slate-200 hover:border-amber-600 hover:shadow-xl transition-all cursor-pointer group flex flex-col justify-between active:scale-[0.98]">
-              <div>
-                <div class="w-12 h-12 rounded-xl bg-amber-50 text-amber-600 group-hover:bg-amber-600 group-hover:text-white flex items-center justify-center transition-all mb-3 text-2xl shadow-xs">
-                  ⚠️
-                </div>
-                <div class="flex items-center justify-between">
-                  <h3 class="text-base font-bold text-slate-900 group-hover:text-amber-700 transition-colors">Da Assegnare</h3>
-                  <span id="nav-count-unassigned" class="px-2 py-0.5 text-xs rounded-full bg-rose-100 text-rose-700 font-bold hidden">0</span>
-                </div>
-                <p class="text-xs text-slate-500 mt-1 leading-relaxed">
-                  Smistamento rapido righe merci senza sede assegnata tra Krügel – Lavis e Pergine.
-                </p>
-              </div>
-              <div class="mt-4 pt-3 border-t border-slate-100 flex items-center justify-between text-xs font-bold text-amber-600">
-                <span>Apri assegnazioni</span>
-                <i data-lucide="arrow-right" class="w-4 h-4 transform group-hover:translate-x-1 transition-transform"></i>
-              </div>
-            </div>
-
-            <!-- Card 4: Configurazione & Sedi -->
-            <div id="invoices-card-settings" onclick="openInvoicesFunction('settings')" class="bg-white p-5 rounded-2xl border-2 border-slate-200 hover:border-slate-600 hover:shadow-xl transition-all cursor-pointer group flex flex-col justify-between active:scale-[0.98]">
-              <div>
-                <div class="w-12 h-12 rounded-xl bg-slate-100 text-slate-700 group-hover:bg-slate-700 group-hover:text-white flex items-center justify-center transition-all mb-3 text-2xl shadow-xs">
-                  ⚙️
-                </div>
-                <h3 class="text-base font-bold text-slate-900 group-hover:text-slate-800 transition-colors">Configurazione & Sedi</h3>
-                <p class="text-xs text-slate-500 mt-1 leading-relaxed">
-                  Regole di conversione confezioni, mappatura anagrafiche prodotti e parametri.
-                </p>
-              </div>
-              <div class="mt-4 pt-3 border-t border-slate-100 flex items-center justify-between text-xs font-bold text-slate-700">
-                <span>Apri configurazione</span>
-                <i data-lucide="arrow-right" class="w-4 h-4 transform group-hover:translate-x-1 transition-transform"></i>
-              </div>
-            </div>
+            <!-- Pulsante Importa XML / ZIP (condizionato da permesso fatture.import) -->
+            <button id="btn-open-upload-modal" onclick="openUploadModal()" class="inline-flex items-center space-x-1.5 px-4 py-2.5 text-xs font-black rounded-xl btn-brand-gold shadow-sm transition-all cursor-pointer active:scale-95 hidden">
+              <i data-lucide="upload" class="w-4 h-4"></i>
+              <span>Importa XML / ZIP</span>
+            </button>
           </div>
         </div>
 
-        <!-- 1.1 VISTA ANALISI ACQUISTI -->
-        <div id="invoices-subview-analytics" class="space-y-6 hidden">
-          <div class="flex items-center justify-between bg-white p-3.5 rounded-2xl border border-slate-200 shadow-xs">
-            <button onclick="backToInvoicesHub()" class="px-4 py-2 rounded-xl text-xs font-bold text-slate-800 bg-slate-100 hover:bg-slate-200 active:bg-slate-300 border border-slate-300 flex items-center space-x-2 transition-all cursor-pointer shadow-xs active:scale-95">
-              <i data-lucide="arrow-left" class="w-4 h-4 text-slate-600"></i>
-              <span>← Torna al Menù Fatture</span>
+        <!-- 1.1 VISTA ELENCO FORNITORI (PREDEFINITA) -->
+        <div id="invoices-view-suppliers" class="space-y-4">
+          <!-- KPI sintetici -->
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div class="bg-white p-4 rounded-xl border border-slate-200 shadow-xs flex items-center justify-between">
+              <div>
+                <span class="text-[11px] font-bold uppercase tracking-wider text-slate-500">Fornitori Rilevati</span>
+                <p id="suppliers-kpi-count" class="text-2xl font-black text-slate-900 mt-0.5">0</p>
+              </div>
+              <div class="w-10 h-10 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center">
+                <i data-lucide="truck" class="w-5 h-5"></i>
+              </div>
+            </div>
+            <div class="bg-white p-4 rounded-xl border border-slate-200 shadow-xs flex items-center justify-between">
+              <div>
+                <span class="text-[11px] font-bold uppercase tracking-wider text-slate-500">Prodotti Estratti</span>
+                <p id="suppliers-kpi-products" class="text-2xl font-black text-emerald-700 mt-0.5">0</p>
+              </div>
+              <div class="w-10 h-10 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center">
+                <i data-lucide="package" class="w-5 h-5"></i>
+              </div>
+            </div>
+            <div class="bg-white p-4 rounded-xl border border-slate-200 shadow-xs flex items-center justify-between">
+              <div>
+                <span class="text-[11px] font-bold uppercase tracking-wider text-slate-500">Fatture Analizzate</span>
+                <p id="suppliers-kpi-invoices" class="text-2xl font-black text-slate-900 mt-0.5">0</p>
+              </div>
+              <div class="w-10 h-10 rounded-xl bg-slate-100 text-slate-700 flex items-center justify-center">
+                <i data-lucide="file-spreadsheet" class="w-5 h-5"></i>
+              </div>
+            </div>
+          </div>
+
+          <!-- Filtri Elenco Fornitori -->
+          <div class="bg-white p-3.5 rounded-xl border border-slate-200 shadow-xs flex flex-wrap items-center gap-2.5 text-xs">
+            <div class="relative flex-1 min-w-[220px]">
+              <i data-lucide="search" class="w-4 h-4 text-slate-400 absolute left-3 top-2.5"></i>
+              <input type="text" id="suppliers-search-input" oninput="debounce(loadSuppliersList, 250)()" placeholder="Cerca fornitore per nome o P.IVA..." class="w-full pl-9 pr-3 py-2 text-sm rounded-lg border border-slate-300 focus:outline-none focus:ring-2 focus:ring-amber-400">
+            </div>
+            <div class="flex items-center space-x-1.5">
+              <span class="text-slate-500 font-medium">Dal:</span>
+              <input type="date" id="suppliers-date-from" onchange="loadSuppliersList()" class="px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white">
+            </div>
+            <div class="flex items-center space-x-1.5">
+              <span class="text-slate-500 font-medium">Al:</span>
+              <input type="date" id="suppliers-date-to" onchange="loadSuppliersList()" class="px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white">
+            </div>
+            <button type="button" onclick="resetSuppliersFilters()" class="px-3 py-1.5 rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-100 font-semibold cursor-pointer">
+              Azzera
             </button>
-            <div class="flex items-center space-x-2">
-              <span class="text-xs font-bold text-slate-400 uppercase tracking-wider">Fatture</span>
-              <span class="text-slate-300">•</span>
-              <span class="text-sm font-extrabold text-indigo-700">📊 Analisi Acquisti &amp; Statistiche</span>
-            </div>
           </div>
-          <!-- Top KPI Cards -->
-          <div class="grid grid-cols-1 md:grid-cols-4 gap-4">
-            <div class="bg-white p-4 rounded-xl border border-slate-200 shadow-xs">
-              <div class="flex items-center justify-between">
-                <span class="text-xs font-medium text-slate-500 uppercase tracking-wider">Spesa Netta (ultimi 6 mesi)</span>
-                <i data-lucide="wallet" class="w-5 h-5 text-indigo-500"></i>
-              </div>
-              <p id="kpi-total-spend" class="text-2xl font-bold text-slate-900 mt-2">€ 0,00</p>
-              <p class="text-xs text-slate-500 mt-1">Prezzi netti di IVA e sconti riga</p>
-            </div>
 
-            <div class="bg-white p-4 rounded-xl border border-amber-200 shadow-xs bg-gradient-to-br from-white to-amber-50/40">
-              <div class="flex items-center justify-between">
-                <span class="text-xs font-semibold text-amber-800 uppercase tracking-wider">🍕 Krügel – Lavis</span>
-                <span class="px-2 py-0.5 rounded text-xs font-semibold badge-krugel">Lavis (38015)</span>
-              </div>
-              <p id="kpi-spend-krugel" class="text-2xl font-bold text-amber-900 mt-2">€ 0,00</p>
-              <p id="kpi-krugel-sub" class="text-xs text-amber-700 mt-1">0 fatture</p>
-            </div>
+          <!-- Elenco Fornitori (ordine alfabetico A-Z) -->
+          <div id="suppliers-list-container" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5">
+            <!-- Popolato dinamicamente da loadSuppliersList() -->
+          </div>
+        </div>
 
-            <div class="bg-white p-4 rounded-xl border border-emerald-200 shadow-xs bg-gradient-to-br from-white to-emerald-50/40">
-              <div class="flex items-center justify-between">
-                <span class="text-xs font-semibold text-emerald-800 uppercase tracking-wider">☕ Cafè L’Incontro</span>
-                <span class="px-2 py-0.5 rounded text-xs font-semibold badge-incontro">Pergine (38057)</span>
+        <!-- 1.2 VISTA PRODOTTI DEL SINGOLO FORNITORE (ORDINE ALFABETICO A-Z) -->
+        <div id="invoices-view-supplier-products" class="space-y-4 hidden">
+          <!-- Intestazione Fornitore Selezionato -->
+          <div class="bg-white p-4 rounded-2xl border border-slate-200 shadow-xs flex flex-wrap items-center justify-between gap-3">
+            <div class="flex items-center space-x-3">
+              <button type="button" onclick="backToSuppliersList()" class="px-3.5 py-2 rounded-xl text-xs font-bold text-slate-800 bg-slate-100 hover:bg-slate-200 border border-slate-300 flex items-center space-x-1.5 transition-all cursor-pointer active:scale-95">
+                <i data-lucide="arrow-left" class="w-4 h-4 text-slate-600"></i>
+                <span>Elenco Fornitori</span>
+              </button>
+              <div>
+                <h3 id="supplier-detail-name" class="text-lg font-black text-slate-900">Fornitore</h3>
+                <p id="supplier-detail-meta" class="text-xs text-slate-500">P.IVA: --</p>
               </div>
-              <p id="kpi-spend-incontro" class="text-2xl font-bold text-emerald-900 mt-2">€ 0,00</p>
-              <p id="kpi-incontro-sub" class="text-xs text-emerald-700 mt-1">0 fatture</p>
             </div>
-
-            <div class="bg-white p-4 rounded-xl border border-slate-200 shadow-xs">
-              <div class="flex items-center justify-between">
-                <span class="text-xs font-medium text-slate-500 uppercase tracking-wider">Prodotti Mappati</span>
-                <i data-lucide="layers" class="w-5 h-5 text-indigo-500"></i>
-              </div>
-              <p id="kpi-mapped-products" class="text-2xl font-bold text-slate-900 mt-2">0</p>
-              <p id="kpi-unmapped-alert" class="text-xs text-amber-600 mt-1 font-medium">0 descrizioni da mappare</p>
+            <div class="flex flex-wrap items-center gap-2 text-xs">
+              <span id="supplier-detail-products-badge" class="px-2.5 py-1 rounded-lg bg-emerald-50 text-emerald-800 border border-emerald-200 font-bold">0 prodotti</span>
+              <span id="supplier-detail-invoices-badge" class="px-2.5 py-1 rounded-lg bg-slate-100 text-slate-700 border border-slate-200 font-bold">0 fatture</span>
+              <button type="button" id="btn-toggle-excluded-lines" onclick="toggleSupplierExcludedLines()" class="px-2.5 py-1 rounded-lg bg-slate-50 hover:bg-slate-100 text-slate-600 border border-slate-200 font-semibold cursor-pointer hidden">
+                Righe escluse (0)
+              </button>
             </div>
           </div>
 
-          <!-- Filtri Bar -->
-          <div class="bg-white p-4 rounded-xl border border-slate-200 shadow-xs flex flex-wrap items-center justify-between gap-3">
-            <div class="flex flex-wrap items-center gap-3">
-              <div class="relative w-64">
-                <i data-lucide="search" class="w-4 h-4 text-slate-400 absolute left-3 top-2.5"></i>
-                <input type="text" id="analytics-search" oninput="debounce(loadAnalytics, 300)()" placeholder="Cerca prodotto o fornitore..." class="w-full pl-9 pr-3 py-1.5 text-sm rounded-lg border border-slate-200 focus:outline-none focus:ring-2 focus:ring-indigo-500">
-              </div>
-
-              <select id="analytics-category-filter" onchange="loadAnalytics()" class="py-1.5 px-3 text-sm rounded-lg border border-slate-200 bg-white">
-                <option value="">Tutte le Categorie</option>
-              </select>
-
-              <div class="flex items-center space-x-1.5 text-xs text-slate-600 bg-slate-50 border border-slate-200 px-2.5 py-1.5 rounded-lg">
-                <i data-lucide="calendar" class="w-3.5 h-3.5 text-slate-500"></i>
-                <span>Periodo:</span>
-                <select id="analytics-months" onchange="loadAnalytics()" class="bg-transparent font-semibold text-slate-800 focus:outline-none">
-                  <option value="3">Ultimi 3 Mesi</option>
-                  <option value="6" selected>Ultimi 6 Mesi (Standard)</option>
-                  <option value="12">Ultimi 12 Mesi</option>
-                </select>
-              </div>
+          <!-- Filtri Prodotti del Fornitore -->
+          <div class="bg-white p-3.5 rounded-xl border border-slate-200 shadow-xs flex flex-wrap items-center gap-2.5 text-xs">
+            <div class="relative flex-1 min-w-[220px]">
+              <i data-lucide="search" class="w-4 h-4 text-slate-400 absolute left-3 top-2.5"></i>
+              <input type="text" id="supplier-products-search" oninput="debounce(loadSelectedSupplierProducts, 250)()" placeholder="Cerca prodotto di questo fornitore..." class="w-full pl-9 pr-3 py-2 text-sm rounded-lg border border-slate-300 focus:outline-none focus:ring-2 focus:ring-amber-400">
             </div>
-
-            <div class="text-xs text-slate-500">
-              <span>* Clicca su qualsiasi riga per aprire la tracciabilità delle fatture originali</span>
+            <div class="flex items-center space-x-1.5">
+              <span class="text-slate-500 font-medium">Dal:</span>
+              <input type="date" id="supplier-products-date-from" onchange="loadSelectedSupplierProducts()" class="px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white">
             </div>
+            <div class="flex items-center space-x-1.5">
+              <span class="text-slate-500 font-medium">Al:</span>
+              <input type="date" id="supplier-products-date-to" onchange="loadSelectedSupplierProducts()" class="px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white">
+            </div>
+            <button type="button" onclick="resetSupplierProductsFilters()" class="px-3 py-1.5 rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-100 font-semibold cursor-pointer">
+              Azzera
+            </button>
           </div>
 
-          <!-- Tabella Analisi -->
-          <div class="bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden">
+          <!-- Tabella Prodotti del Fornitore (Ordine Alfabetico A-Z) -->
+          <div class="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
+            <div class="px-4 py-2.5 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
+              <span>Elenco prodotti in ordine alfabetico (<strong class="text-slate-800">A → Z</strong>) — prezzi unitari netti (esclusi trasporto, cauzioni e note)</span>
+              <span>Clicca su un prodotto per vedere lo storico fatture</span>
+            </div>
             <div class="overflow-x-auto">
               <table class="w-full text-left border-collapse text-sm">
                 <thead>
-                  <tr class="bg-slate-50 border-b border-slate-200 text-xs font-semibold text-slate-600 uppercase tracking-wider">
-                    <th class="py-3 px-4">Prodotto Canonico &amp; Categoria</th>
-                    <th class="py-3 px-4">Fornitore</th>
-                    <th class="py-3 px-4">Sedi Coinvolte</th>
-                    <th class="py-3 px-4 text-right">Quantità Fatturata (Base)</th>
-                    <th class="py-3 px-4 text-right">Prezzo Min</th>
-                    <th class="py-3 px-4 text-right bg-indigo-50/50 text-indigo-900 font-bold">P. Medio Ponderato</th>
-                    <th class="py-3 px-4 text-right">Prezzo Max</th>
-                    <th class="py-3 px-4 text-right">Variazione %</th>
-                    <th class="py-3 px-4 text-center">Fatture</th>
+                  <tr class="bg-slate-100/70 border-b border-slate-200 text-xs font-bold text-slate-600 uppercase tracking-wider">
+                    <th class="py-3 px-4">Prodotto (A → Z)</th>
+                    <th class="py-3 px-4 text-right text-emerald-800">Prezzo più basso</th>
+                    <th class="py-3 px-4 text-right bg-amber-50/70 text-amber-900">Prezzo medio</th>
+                    <th class="py-3 px-4 text-right text-rose-800">Prezzo più alto</th>
+                    <th class="py-3 px-4 text-right">Quantitativo fatturato</th>
                   </tr>
                 </thead>
-                <tbody id="analytics-table-body" class="divide-y divide-slate-100">
-                  <!-- Dynamically populated -->
+                <tbody id="supplier-products-table-body" class="divide-y divide-slate-100">
+                  <!-- Popolato dinamicamente -->
                 </tbody>
+              </table>
+            </div>
+          </div>
+
+          <!-- Riquadro opzionale righe non-prodotto escluse automaticamente -->
+          <div id="supplier-excluded-lines-box" class="bg-slate-50 rounded-2xl border border-slate-200 overflow-hidden hidden">
+            <div class="px-4 py-3 border-b border-slate-200 flex items-center justify-between">
+              <div>
+                <h4 class="text-xs font-bold text-slate-700 uppercase tracking-wider">Righe escluse automaticamente (non riconducibili a prodotti alimentari o di consumo)</h4>
+                <p class="text-[11px] text-slate-500">Trasporti, cauzioni vuoti, riferimenti DDT, spese accessorie, note o importi a zero</p>
+              </div>
+              <button type="button" onclick="toggleSupplierExcludedLines()" class="text-xs font-semibold text-slate-500 hover:text-slate-800 cursor-pointer">Nascondi</button>
+            </div>
+            <div class="overflow-x-auto">
+              <table class="w-full text-left border-collapse text-xs">
+                <thead>
+                  <tr class="bg-slate-100 text-slate-500 uppercase">
+                    <th class="py-2 px-3">Data / Fattura</th>
+                    <th class="py-2 px-3">Descrizione XML</th>
+                    <th class="py-2 px-3">Motivo esclusione</th>
+                    <th class="py-2 px-3 text-right">Importo</th>
+                  </tr>
+                </thead>
+                <tbody id="supplier-excluded-lines-body" class="divide-y divide-slate-200/70"></tbody>
               </table>
             </div>
           </div>
         </div>
 
-        <!-- 1.2 VISTA FATTURE -->
-        <div id="invoices-subview-invoices" class="space-y-6 hidden">
-          <div class="flex items-center justify-between bg-white p-3.5 rounded-2xl border border-slate-200 shadow-xs">
-            <button onclick="backToInvoicesHub()" class="px-4 py-2 rounded-xl text-xs font-bold text-slate-800 bg-slate-100 hover:bg-slate-200 active:bg-slate-300 border border-slate-300 flex items-center space-x-2 transition-all cursor-pointer shadow-xs active:scale-95">
-              <i data-lucide="arrow-left" class="w-4 h-4 text-slate-600"></i>
-              <span>← Torna al Menù Fatture</span>
-            </button>
-            <div class="flex items-center space-x-2">
-              <span class="text-xs font-bold text-slate-400 uppercase tracking-wider">Fatture</span>
-              <span class="text-slate-300">•</span>
-              <span class="text-sm font-extrabold text-emerald-700">📑 Archivio Fatture Fornitori</span>
-            </div>
-          </div>
-          <div class="bg-white p-4 rounded-xl border border-slate-200 shadow-xs flex flex-wrap items-center justify-between gap-3">
-            <div class="flex flex-wrap items-center gap-3">
-              <div class="relative w-64">
+        <!-- 1.3 VISTA ARCHIVIO FATTURE CARICATE -->
+        <div id="invoices-view-documents" class="space-y-4 hidden">
+          <div class="bg-white p-3.5 rounded-xl border border-slate-200 shadow-xs flex flex-wrap items-center justify-between gap-3 text-xs">
+            <div class="flex flex-wrap items-center gap-2.5 flex-1">
+              <div class="relative flex-1 min-w-[200px] max-w-sm">
                 <i data-lucide="search" class="w-4 h-4 text-slate-400 absolute left-3 top-2.5"></i>
-                <input type="text" id="invoices-search" oninput="debounce(loadInvoices, 300)()" placeholder="Cerca numero o fornitore..." class="w-full pl-9 pr-3 py-1.5 text-sm rounded-lg border border-slate-200 focus:outline-none focus:ring-2 focus:ring-indigo-500">
+                <input type="text" id="invoices-search" oninput="debounce(loadInvoices, 300)()" placeholder="Cerca numero o fornitore..." class="w-full pl-9 pr-3 py-2 text-sm rounded-lg border border-slate-300 focus:outline-none focus:ring-2 focus:ring-amber-400">
               </div>
-              <select id="invoices-status-filter" onchange="loadInvoices()" class="py-1.5 px-3 text-sm rounded-lg border border-slate-200 bg-white">
-                <option value="">Tutti gli stati di assegnazione</option>
-                <option value="COMPLETA">Assegnazione Completa</option>
-                <option value="PARZIALE">Assegnazione Parziale</option>
-                <option value="DA_ASSEGNARE">Da Assegnare</option>
-              </select>
-              <select id="invoices-type-filter" onchange="loadInvoices()" class="py-1.5 px-3 text-sm rounded-lg border border-slate-200 bg-white">
+              <select id="invoices-type-filter" onchange="loadInvoices()" class="py-2 px-3 text-xs font-semibold rounded-lg border border-slate-300 bg-white">
                 <option value="">Tutti i Tipi Documento</option>
                 <option value="TD01">TD01 - Fattura Ordinaria</option>
                 <option value="TD04">TD04 - Nota di Credito</option>
@@ -677,137 +634,21 @@
             </div>
           </div>
 
-          <div class="bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden">
+          <div class="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
             <div class="overflow-x-auto">
               <table class="w-full text-left border-collapse text-sm">
                 <thead>
-                  <tr class="bg-slate-50 border-b border-slate-200 text-xs font-semibold text-slate-600 uppercase tracking-wider">
+                  <tr class="bg-slate-50 border-b border-slate-200 text-xs font-bold text-slate-600 uppercase tracking-wider">
                     <th class="py-3 px-4">Data &amp; N. Doc</th>
                     <th class="py-3 px-4">Tipo</th>
-                    <th class="py-3 px-4">Fornitore Cedente</th>
-                    <th class="py-3 px-4">Sede Assegnata</th>
-                    <th class="py-3 px-4">Indirizzo Resa Rilevato</th>
+                    <th class="py-3 px-4">Fornitore</th>
                     <th class="py-3 px-4 text-right">Imponibile</th>
                     <th class="py-3 px-4 text-right">Totale Fattura</th>
                     <th class="py-3 px-4 text-center">Righe</th>
-                    <th class="py-3 px-4 text-center">Azioni</th>
+                    <th class="py-3 px-4 text-right">Azioni</th>
                   </tr>
                 </thead>
                 <tbody id="invoices-table-body" class="divide-y divide-slate-100"></tbody>
-              </table>
-            </div>
-          </div>
-        </div>
-
-        <!-- 1.3 VISTA DA ASSEGNARE -->
-        <div id="invoices-subview-unassigned" class="space-y-6 hidden">
-          <div class="flex items-center justify-between bg-white p-3.5 rounded-2xl border border-slate-200 shadow-xs">
-            <button onclick="backToInvoicesHub()" class="px-4 py-2 rounded-xl text-xs font-bold text-slate-800 bg-slate-100 hover:bg-slate-200 active:bg-slate-300 border border-slate-300 flex items-center space-x-2 transition-all cursor-pointer shadow-xs active:scale-95">
-              <i data-lucide="arrow-left" class="w-4 h-4 text-slate-600"></i>
-              <span>← Torna al Menù Fatture</span>
-            </button>
-            <div class="flex items-center space-x-2">
-              <span class="text-xs font-bold text-slate-400 uppercase tracking-wider">Fatture</span>
-              <span class="text-slate-300">•</span>
-              <span class="text-sm font-extrabold text-amber-700">⚠️ Righe Merci da Assegnare</span>
-            </div>
-          </div>
-          <div class="bg-amber-50 border border-amber-200 rounded-xl p-4 flex items-start space-x-3 text-xs text-amber-800">
-            <i data-lucide="help-circle" class="w-5 h-5 text-amber-600 flex-shrink-0 mt-0.5"></i>
-            <div>
-              <p class="font-bold text-sm">Assegnazione Manuale Rapida:</p>
-              <p class="mt-0.5 leading-relaxed">Le fatture con recapito a <strong>Lavis</strong> vengono assegnate a Krügel, a <strong>Pergine</strong> a Cafè L’Incontro. Qui puoi completare con un clic le fatture o le righe con recapito da definire.</p>
-            </div>
-          </div>
-
-          <div class="bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden">
-            <div class="p-4 border-b border-slate-200 bg-slate-50 flex items-center justify-between">
-              <h3 class="font-bold text-slate-800 text-sm">Fatture Intere in Attesa di Assegnazione</h3>
-              <span id="unassigned-invoices-badge" class="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-rose-100 text-rose-800">0</span>
-            </div>
-            <div id="unassigned-invoices-list" class="divide-y divide-slate-100"></div>
-          </div>
-
-          <div class="bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden">
-            <div class="p-4 border-b border-slate-200 bg-slate-50 flex flex-wrap items-center justify-between gap-3">
-              <div>
-                <h3 class="font-bold text-slate-800 text-sm">Righe di Consegne Miste da Assegnare</h3>
-                <p class="text-xs text-slate-500">Seleziona più righe e assegna in blocco alla sede</p>
-              </div>
-              <div class="flex items-center space-x-2">
-                <button onclick="batchAssignLines(1)" class="px-3 py-1.5 text-xs font-bold rounded-lg text-amber-900 bg-amber-100 hover:bg-amber-200 border border-amber-300">
-                  🍕 Assegna a Krügel
-                </button>
-                <button onclick="batchAssignLines(2)" class="px-3 py-1.5 text-xs font-bold rounded-lg text-emerald-900 bg-emerald-100 hover:bg-emerald-200 border border-emerald-300">
-                  ☕ Assegna a Cafè L’Incontro
-                </button>
-              </div>
-            </div>
-            <div class="overflow-x-auto">
-              <table class="w-full text-left border-collapse text-sm">
-                <thead>
-                  <tr class="bg-slate-50 border-b border-slate-200 text-xs font-semibold text-slate-600 uppercase tracking-wider">
-                    <th class="py-3 px-4 w-10 text-center">
-                      <input type="checkbox" id="check-all-unassigned" onchange="toggleSelectAllUnassigned(this)">
-                    </th>
-                    <th class="py-3 px-4">Fattura &amp; Data</th>
-                    <th class="py-3 px-4">Fornitore</th>
-                    <th class="py-3 px-4">DDT Rif.</th>
-                    <th class="py-3 px-4">Descrizione Riga</th>
-                    <th class="py-3 px-4 text-right">Quantità</th>
-                    <th class="py-3 px-4 text-right">Tot. Netto</th>
-                    <th class="py-3 px-4 text-center">Assegna Subito</th>
-                  </tr>
-                </thead>
-                <tbody id="unassigned-lines-table-body" class="divide-y divide-slate-100"></tbody>
-              </table>
-            </div>
-          </div>
-        </div>
-
-        <!-- 1.4 VISTA CONFIGURAZIONE FATTURE & SEDI -->
-        <div id="invoices-subview-settings" class="space-y-6 hidden">
-          <div class="flex items-center justify-between bg-white p-3.5 rounded-2xl border border-slate-200 shadow-xs">
-            <button onclick="backToInvoicesHub()" class="px-4 py-2 rounded-xl text-xs font-bold text-slate-800 bg-slate-100 hover:bg-slate-200 active:bg-slate-300 border border-slate-300 flex items-center space-x-2 transition-all cursor-pointer shadow-xs active:scale-95">
-              <i data-lucide="arrow-left" class="w-4 h-4 text-slate-600"></i>
-              <span>← Torna al Menù Fatture</span>
-            </button>
-            <div class="flex items-center space-x-2">
-              <span class="text-xs font-bold text-slate-400 uppercase tracking-wider">Fatture</span>
-              <span class="text-slate-300">•</span>
-              <span class="text-sm font-extrabold text-slate-800">⚙️ Configurazione &amp; Sedi</span>
-            </div>
-          </div>
-          <!-- Sedi & Regole -->
-          <div class="bg-white rounded-2xl border border-slate-200 p-6 shadow-xs space-y-4">
-            <h3 class="text-base font-bold text-slate-900">Sedi di Consegna Configurate</h3>
-            <div id="sedi-cards-container" class="grid grid-cols-1 md:grid-cols-2 gap-4"></div>
-          </div>
-
-          <!-- Conversioni Confezioni -->
-          <div class="bg-white rounded-2xl border border-slate-200 p-6 shadow-xs space-y-4">
-            <div class="flex items-center justify-between">
-              <div>
-                <h3 class="text-base font-bold text-slate-900">Regole di Conversione Confezioni e Alias Fornitori</h3>
-                <p class="text-xs text-slate-500">Permette di calcolare e confrontare i prezzi in litri, bottiglie o kg omogenei</p>
-              </div>
-              <button onclick="openNewMappingModal()" class="px-3 py-1.5 text-xs font-bold rounded-lg bg-indigo-600 text-white hover:bg-indigo-700">
-                + Nuova Conversione
-              </button>
-            </div>
-            <div class="overflow-x-auto">
-              <table class="w-full text-left text-xs">
-                <thead class="bg-slate-50 text-slate-600 border-b border-slate-200">
-                  <tr>
-                    <th class="py-2.5 px-3">Prodotto Canonico</th>
-                    <th class="py-2.5 px-3">Unità Base</th>
-                    <th class="py-2.5 px-3">Pattern Descrizione Fornitore</th>
-                    <th class="py-2.5 px-3">Confezione Originale</th>
-                    <th class="py-2.5 px-3 text-right">Fattore Conversione</th>
-                    <th class="py-2.5 px-3">Fornitore Specifico</th>
-                  </tr>
-                </thead>
-                <tbody id="mappings-table-body" class="divide-y divide-slate-100"></tbody>
               </table>
             </div>
           </div>
@@ -3143,10 +2984,9 @@
           <thead>
             <tr class="bg-slate-100 text-slate-600 font-semibold uppercase tracking-wider">
               <th class="py-2.5 px-3 w-10">#</th>
-              <th class="py-2.5 px-3">Descrizione Originale &amp; Codice</th>
+              <th class="py-2.5 px-3">Descrizione XML &amp; Codice</th>
               <th class="py-2.5 px-3">DDT</th>
-              <th class="py-2.5 px-3">Sede Assegnata</th>
-              <th class="py-2.5 px-3">Prodotto Canonico</th>
+              <th class="py-2.5 px-3">Classificazione</th>
               <th class="py-2.5 px-3 text-right">Qtà</th>
               <th class="py-2.5 px-3 text-right">P. Lordo</th>
               <th class="py-2.5 px-3 text-right">Sconto</th>
@@ -4124,6 +3964,6 @@
 
   <!-- Scripts (con parametro versione per forzare il refresh della cache browser) -->
   <script src="/static/js/clabel_printer.js?v=20261205_food_label_2x_v6"></script>
-  <script src="/static/js/app.js?v=20261207_labels_expiry_sort_v36"></script>
+  <script src="/static/js/app.js?v=20261208_invoices_suppliers_v37"></script>
 </body>
 </html>

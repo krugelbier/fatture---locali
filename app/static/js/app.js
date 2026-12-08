@@ -667,11 +667,10 @@ function enterSection(sectionName) {
 
     const btnDemo = document.getElementById('btn-load-demo');
     if (btnDemo) {
-      if (currentUser && currentUser.is_admin) btnDemo.classList.remove('hidden');
-      else btnDemo.classList.add('hidden');
+      btnDemo.classList.add('hidden');
     }
 
-    backToInvoicesHub();
+    openInvoicesView('suppliers');
   } else {
     document.getElementById('section-invoices-content').classList.add('hidden');
     document.getElementById('section-haccp-content').classList.remove('hidden');
@@ -837,79 +836,386 @@ function updateHaccpBarHubCardPermissions() {
 }
 
 /**
- * Gestione navigazione a tessere (Hub) per Fatture
+ * Navigazione Sezione Fatture semplificata: Elenco Fornitori -> Prodotti Fornitore | Fatture Caricate
  */
-function openInvoicesFunction(tab) {
-  const hub = document.getElementById('invoices-hub-view');
-  if (hub) hub.classList.add('hidden');
+let currentInvoicesView = 'suppliers'; // 'suppliers' | 'supplier-products' | 'documents'
+let selectedSupplierKey = null;
+let cachedSupplierProducts = [];
 
-  switchInvoicesTab(tab);
-  window.scrollTo({ top: 0, behavior: 'smooth' });
+function formatUnitPrice(val) {
+  const num = Number(val || 0);
+  const abs = Math.abs(num);
+  const decimals = (abs > 0 && abs < 1 && Math.round(abs * 100) !== abs * 100) ? 4 : 2;
+  return new Intl.NumberFormat('it-IT', {
+    style: 'currency',
+    currency: 'EUR',
+    minimumFractionDigits: 2,
+    maximumFractionDigits: decimals
+  }).format(num);
 }
 
-function backToInvoicesHub() {
-  ['analytics', 'invoices', 'unassigned', 'settings'].forEach(t => {
-    const view = document.getElementById(`invoices-subview-${t}`);
-    if (view) view.classList.add('hidden');
-  });
+function openInvoicesView(viewName) {
+  currentInvoicesView = viewName;
+  currentInvoicesTab = viewName;
+  if (alertsPollingTimer) { clearInterval(alertsPollingTimer); alertsPollingTimer = null; }
 
-  const hub = document.getElementById('invoices-hub-view');
-  if (hub) hub.classList.remove('hidden');
+  const vSuppliers = document.getElementById('invoices-view-suppliers');
+  const vProd = document.getElementById('invoices-view-supplier-products');
+  const vDocs = document.getElementById('invoices-view-documents');
+  if (vSuppliers) vSuppliers.classList.toggle('hidden', viewName !== 'suppliers');
+  if (vProd) vProd.classList.toggle('hidden', viewName !== 'supplier-products');
+  if (vDocs) vDocs.classList.toggle('hidden', viewName !== 'documents');
 
-  updateInvoicesHubCardPermissions();
-  if (typeof loadInvoices === 'function') loadInvoices();
-  if (typeof loadUnassigned === 'function') loadUnassigned();
+  const btnSup = document.getElementById('btn-inv-mode-suppliers');
+  const btnDoc = document.getElementById('btn-inv-mode-documents');
+  const isSupActive = (viewName === 'suppliers' || viewName === 'supplier-products');
+  if (btnSup) {
+    btnSup.className = isSupActive
+      ? 'px-3.5 py-2 text-xs font-bold rounded-lg bg-[#0B0C10] text-[#F5C542] shadow-xs flex items-center space-x-1.5 transition-all cursor-pointer'
+      : 'px-3.5 py-2 text-xs font-semibold rounded-lg text-slate-600 hover:text-slate-900 flex items-center space-x-1.5 transition-all cursor-pointer';
+  }
+  if (btnDoc) {
+    btnDoc.className = !isSupActive
+      ? 'px-3.5 py-2 text-xs font-bold rounded-lg bg-[#0B0C10] text-[#F5C542] shadow-xs flex items-center space-x-1.5 transition-all cursor-pointer'
+      : 'px-3.5 py-2 text-xs font-semibold rounded-lg text-slate-600 hover:text-slate-900 flex items-center space-x-1.5 transition-all cursor-pointer';
+  }
+
+  if (viewName === 'suppliers') {
+    loadSuppliersList();
+  } else if (viewName === 'supplier-products') {
+    loadSelectedSupplierProducts();
+  } else if (viewName === 'documents') {
+    loadInvoices();
+  }
 
   window.scrollTo({ top: 0, behavior: 'smooth' });
   if (typeof lucide !== 'undefined' && lucide.createIcons) lucide.createIcons();
 }
 
-function updateInvoicesHubCardPermissions() {
-  const permMap = {
-    'invoices-card-analytics': ['fatture.view'],
-    'invoices-card-invoices': ['fatture.view'],
-    'invoices-card-unassigned': ['fatture.manage', 'fatture.assign'],
-    'invoices-card-settings': ['fatture.manage'],
-  };
-  Object.keys(permMap).forEach(cardId => {
-    const el = document.getElementById(cardId);
-    if (el) {
-      const allowed = !currentUser || currentUser.is_admin || userHasAnyPermission(permMap[cardId]);
-      if (allowed) el.classList.remove('hidden');
-      else el.classList.add('hidden');
-    }
-  });
+function backToSuppliersList() {
+  selectedSupplierKey = null;
+  const exBox = document.getElementById('supplier-excluded-lines-box');
+  if (exBox) exBox.classList.add('hidden');
+  openInvoicesView('suppliers');
 }
 
-// Switcher Tab Sezione Fatture
-function switchInvoicesTab(tab) {
-  currentInvoicesTab = tab;
-  const hub = document.getElementById('invoices-hub-view');
-  if (hub) hub.classList.add('hidden');
+function openSupplierProducts(supplierKey) {
+  selectedSupplierKey = supplierKey;
+  const sSearch = document.getElementById('supplier-products-search');
+  if (sSearch) sSearch.value = '';
+  const supFrom = document.getElementById('suppliers-date-from');
+  const supTo = document.getElementById('suppliers-date-to');
+  const pFrom = document.getElementById('supplier-products-date-from');
+  const pTo = document.getElementById('supplier-products-date-to');
+  if (pFrom && supFrom) pFrom.value = supFrom.value;
+  if (pTo && supTo) pTo.value = supTo.value;
+  const exBox = document.getElementById('supplier-excluded-lines-box');
+  if (exBox) exBox.classList.add('hidden');
+  openInvoicesView('supplier-products');
+}
 
-  if (alertsPollingTimer) { clearInterval(alertsPollingTimer); alertsPollingTimer = null; }
-  ['analytics', 'invoices', 'unassigned', 'settings'].forEach(t => {
-    const view = document.getElementById(`invoices-subview-${t}`);
-    const btn = document.getElementById(`tab-btn-${t}`);
-    if (view) {
-      if (t === tab) view.classList.remove('hidden');
-      else view.classList.add('hidden');
+function resetSuppliersFilters() {
+  const s = document.getElementById('suppliers-search-input');
+  const f = document.getElementById('suppliers-date-from');
+  const t = document.getElementById('suppliers-date-to');
+  if (s) s.value = '';
+  if (f) f.value = '';
+  if (t) t.value = '';
+  loadSuppliersList();
+}
+
+function resetSupplierProductsFilters() {
+  const s = document.getElementById('supplier-products-search');
+  const f = document.getElementById('supplier-products-date-from');
+  const t = document.getElementById('supplier-products-date-to');
+  if (s) s.value = '';
+  if (f) f.value = '';
+  if (t) t.value = '';
+  loadSelectedSupplierProducts();
+}
+
+async function loadSuppliersList() {
+  const container = document.getElementById('suppliers-list-container');
+  if (!container) return;
+
+  const search = (document.getElementById('suppliers-search-input')?.value || '').trim();
+  const dateFrom = document.getElementById('suppliers-date-from')?.value || '';
+  const dateTo = document.getElementById('suppliers-date-to')?.value || '';
+
+  let url = `/api/invoices/suppliers?`;
+  if (activeVenueId) url += `sede_id=${activeVenueId}&`;
+  if (search) url += `search=${encodeURIComponent(search)}&`;
+  if (dateFrom) url += `date_from=${encodeURIComponent(dateFrom)}&`;
+  if (dateTo) url += `date_to=${encodeURIComponent(dateTo)}&`;
+
+  container.innerHTML = `<div class="col-span-full py-10 text-center text-slate-400 text-xs">Caricamento elenco fornitori...</div>`;
+
+  try {
+    const res = await authFetch(url);
+    const data = await res.json();
+
+    const kpiSup = document.getElementById('suppliers-kpi-count');
+    const kpiProd = document.getElementById('suppliers-kpi-products');
+    const kpiInv = document.getElementById('suppliers-kpi-invoices');
+    const navCount = document.getElementById('nav-count-invoices');
+    if (kpiSup) kpiSup.textContent = data.total_suppliers ?? 0;
+    if (kpiProd) kpiProd.textContent = data.total_products ?? 0;
+    if (kpiInv) kpiInv.textContent = data.total_invoices ?? 0;
+    if (navCount) navCount.textContent = data.total_invoices ?? 0;
+
+    const suppliers = data.suppliers || [];
+    if (suppliers.length === 0) {
+      const canImport = userHasPermission('fatture.import');
+      container.innerHTML = `
+        <div class="col-span-full bg-white rounded-2xl border border-slate-200 p-10 text-center space-y-3">
+          <div class="w-12 h-12 rounded-2xl bg-slate-100 text-slate-400 flex items-center justify-center mx-auto">
+            <i data-lucide="truck" class="w-6 h-6"></i>
+          </div>
+          <div>
+            <p class="font-bold text-slate-800 text-sm">Nessun fornitore trovato</p>
+            <p class="text-xs text-slate-500 mt-1">Carica le fatture elettroniche XML o ZIP per visualizzare automaticamente i fornitori e i prezzi dei prodotti.</p>
+          </div>
+          ${canImport ? `
+            <button type="button" onclick="openUploadModal()" class="inline-flex items-center space-x-1.5 px-4 py-2 text-xs font-black rounded-xl btn-brand-gold shadow-sm cursor-pointer">
+              <i data-lucide="upload" class="w-4 h-4"></i>
+              <span>Importa XML / ZIP</span>
+            </button>
+          ` : ''}
+        </div>
+      `;
+      lucide.createIcons();
+      return;
     }
-    if (btn) {
-      if (t === tab) {
-        btn.className = 'tab-link py-3 px-1 border-b-2 font-semibold text-sm flex items-center space-x-2 border-indigo-600 text-indigo-600';
+
+    container.innerHTML = '';
+    suppliers.forEach(sup => {
+      const card = document.createElement('button');
+      card.type = 'button';
+      card.onclick = () => openSupplierProducts(sup.supplier_key);
+      card.className = 'text-left bg-white p-4 rounded-2xl border-2 border-slate-200 hover:border-amber-400 hover:shadow-md transition-all cursor-pointer group flex flex-col justify-between active:scale-[0.99]';
+      card.innerHTML = `
+        <div class="w-full">
+          <div class="flex items-start justify-between gap-2">
+            <div class="min-w-0">
+              <h3 class="font-black text-slate-900 group-hover:text-amber-700 text-sm leading-snug break-words">${escapeHtml(sup.denominazione)}</h3>
+              <p class="text-[11px] text-slate-400 font-mono mt-0.5">${sup.piva ? `P.IVA ${escapeHtml(sup.piva)}` : 'P.IVA n.d.'}</p>
+            </div>
+            <div class="w-8 h-8 rounded-lg bg-amber-50 text-amber-600 group-hover:bg-[#0B0C10] group-hover:text-[#F5C542] flex items-center justify-center flex-shrink-0 transition-colors">
+              <i data-lucide="chevron-right" class="w-4 h-4"></i>
+            </div>
+          </div>
+          <div class="mt-3 flex flex-wrap items-center gap-1.5 text-[11px]">
+            <span class="px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-800 border border-emerald-200 font-bold">
+              ${sup.num_prodotti} ${sup.num_prodotti === 1 ? 'prodotto' : 'prodotti'}
+            </span>
+            <span class="px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 border border-slate-200 font-semibold">
+              ${sup.num_fatture} ${sup.num_fatture === 1 ? 'fattura' : 'fatture'}
+            </span>
+          </div>
+        </div>
+        <div class="mt-3 pt-2.5 border-t border-slate-100 w-full flex items-center justify-between text-[11px] text-slate-500">
+          <span>Ultima fattura: <strong class="font-mono text-slate-700">${sup.ultima_fattura_data ? formatDisplayDate(sup.ultima_fattura_data) : '--'}</strong></span>
+          <span class="font-bold text-amber-700 group-hover:underline">Apri prodotti →</span>
+        </div>
+      `;
+      container.appendChild(card);
+    });
+
+    lucide.createIcons();
+  } catch (err) {
+    console.error('Errore caricamento elenco fornitori:', err);
+    container.innerHTML = `<div class="col-span-full py-8 text-center text-rose-500 text-xs">Errore durante il caricamento dell'elenco fornitori.</div>`;
+  }
+}
+
+async function loadSelectedSupplierProducts() {
+  if (!selectedSupplierKey) {
+    backToSuppliersList();
+    return;
+  }
+
+  const tbody = document.getElementById('supplier-products-table-body');
+  if (!tbody) return;
+  tbody.innerHTML = `<tr><td colspan="5" class="py-10 text-center text-slate-400 text-xs">Analisi prodotti del fornitore...</td></tr>`;
+
+  const search = (document.getElementById('supplier-products-search')?.value || '').trim();
+  const dateFrom = document.getElementById('supplier-products-date-from')?.value || '';
+  const dateTo = document.getElementById('supplier-products-date-to')?.value || '';
+
+  let url = `/api/invoices/suppliers/products?supplier_key=${encodeURIComponent(selectedSupplierKey)}`;
+  if (activeVenueId) url += `&sede_id=${activeVenueId}`;
+  if (search) url += `&search=${encodeURIComponent(search)}`;
+  if (dateFrom) url += `&date_from=${encodeURIComponent(dateFrom)}`;
+  if (dateTo) url += `&date_to=${encodeURIComponent(dateTo)}`;
+
+  try {
+    const res = await authFetch(url);
+    const data = await res.json();
+
+    const sup = data.supplier || {};
+    const products = data.products || [];
+    const excluded = data.excluded_lines || [];
+    cachedSupplierProducts = products;
+
+    const nameEl = document.getElementById('supplier-detail-name');
+    const metaEl = document.getElementById('supplier-detail-meta');
+    const prodBadge = document.getElementById('supplier-detail-products-badge');
+    const invBadge = document.getElementById('supplier-detail-invoices-badge');
+    const btnExcl = document.getElementById('btn-toggle-excluded-lines');
+
+    if (nameEl) nameEl.textContent = sup.denominazione || 'Fornitore';
+    if (metaEl) metaEl.textContent = `${sup.piva ? 'P.IVA ' + sup.piva + ' • ' : ''}Totale prodotti fatturati: ${formatCurrency(sup.totale_prodotti_netto || 0)}`;
+    if (prodBadge) prodBadge.textContent = `${products.length} ${products.length === 1 ? 'prodotto' : 'prodotti'}`;
+    if (invBadge) invBadge.textContent = `${sup.num_fatture || 0} ${(sup.num_fatture || 0) === 1 ? 'fattura' : 'fatture'}`;
+
+    if (btnExcl) {
+      if (excluded.length > 0) {
+        btnExcl.textContent = `Righe escluse (${excluded.length})`;
+        btnExcl.classList.remove('hidden');
       } else {
-        btn.className = 'tab-link py-3 px-1 border-b-2 font-medium text-sm flex items-center space-x-2 border-transparent text-slate-500 hover:text-slate-800';
+        btnExcl.classList.add('hidden');
       }
     }
-  });
 
-  if (tab === 'analytics') loadAnalytics();
-  else if (tab === 'invoices') loadInvoices();
-  else if (tab === 'unassigned') loadUnassigned();
-  else if (tab === 'settings') loadSettings();
+    // Popola eventuale tabella righe escluse
+    const exclBody = document.getElementById('supplier-excluded-lines-body');
+    if (exclBody) {
+      exclBody.innerHTML = excluded.map(ex => `
+        <tr class="hover:bg-slate-100/70">
+          <td class="py-2 px-3 font-mono text-slate-600 whitespace-nowrap">${formatDisplayDate(ex.data_documento)} • N.${escapeHtml(ex.numero_documento || '')}</td>
+          <td class="py-2 px-3 text-slate-700">${escapeHtml(ex.descrizione || '(vuota)')}</td>
+          <td class="py-2 px-3"><span class="px-2 py-0.5 rounded bg-slate-200 text-slate-700 font-semibold text-[10px]">${escapeHtml(ex.motivo_esclusione)}</span></td>
+          <td class="py-2 px-3 text-right font-mono text-slate-600">${formatCurrency(ex.prezzo_totale_netto)}</td>
+        </tr>
+      `).join('');
+    }
 
-  lucide.createIcons();
+    if (products.length === 0) {
+      tbody.innerHTML = `
+        <tr>
+          <td colspan="5" class="py-10 text-center text-slate-400 text-xs">
+            Nessun prodotto trovato per questo fornitore con i filtri selezionati.
+          </td>
+        </tr>
+      `;
+      lucide.createIcons();
+      return;
+    }
+
+    tbody.innerHTML = '';
+    products.forEach((p, idx) => {
+      const tr = document.createElement('tr');
+      tr.className = 'hover:bg-amber-50/40 transition-colors cursor-pointer';
+      tr.onclick = () => toggleSupplierProductHistory(idx);
+
+      const hasVariation = p.prezzo_max > p.prezzo_min + 0.0001;
+      tr.innerHTML = `
+        <td class="py-3 px-4">
+          <div class="flex items-start space-x-2">
+            <i id="prod-chev-${idx}" data-lucide="chevron-right" class="w-4 h-4 text-slate-400 mt-0.5 flex-shrink-0 transition-transform"></i>
+            <div class="min-w-0">
+              <strong class="font-bold text-slate-900 block leading-snug">${escapeHtml(p.nome)}</strong>
+              <div class="flex flex-wrap items-center gap-2 mt-0.5 text-[11px] text-slate-500">
+                ${p.codice_articolo ? `<span class="font-mono">Cod: ${escapeHtml(p.codice_articolo)}</span>` : ''}
+                <span>${p.num_acquisti} ${p.num_acquisti === 1 ? 'acquisto' : 'acquisti'}</span>
+                <span>• Totale: <strong class="font-mono text-slate-700">${formatCurrency(p.totale_speso)}</strong></span>
+              </div>
+            </div>
+          </div>
+        </td>
+        <td class="py-3 px-4 text-right whitespace-nowrap">
+          <span class="font-mono font-bold text-emerald-700 text-sm">${formatUnitPrice(p.prezzo_min)}</span>
+          <span class="block text-[10px] text-slate-400">al ${escapeHtml(p.unita_misura)}</span>
+        </td>
+        <td class="py-3 px-4 text-right whitespace-nowrap bg-amber-50/50">
+          <span class="font-mono font-black text-amber-900 text-sm">${formatUnitPrice(p.prezzo_medio)}</span>
+          <span class="block text-[10px] text-amber-700/80">media / ${escapeHtml(p.unita_misura)}</span>
+        </td>
+        <td class="py-3 px-4 text-right whitespace-nowrap">
+          <span class="font-mono font-bold ${hasVariation ? 'text-rose-700' : 'text-slate-700'} text-sm">${formatUnitPrice(p.prezzo_max)}</span>
+          <span class="block text-[10px] text-slate-400">al ${escapeHtml(p.unita_misura)}</span>
+        </td>
+        <td class="py-3 px-4 text-right whitespace-nowrap">
+          <span class="inline-flex items-center px-2.5 py-1 rounded-lg bg-slate-100 border border-slate-200 font-mono font-black text-slate-900 text-sm">
+            ${formatQty(p.quantita_totale)} ${escapeHtml(p.unita_misura)}
+          </span>
+        </td>
+      `;
+      tbody.appendChild(tr);
+
+      // Riga espandibile con lo storico fatture del singolo prodotto
+      const histTr = document.createElement('tr');
+      histTr.id = `prod-hist-row-${idx}`;
+      histTr.className = 'hidden bg-slate-50/90';
+      const rowsHtml = (p.storico || []).map(h => `
+        <tr class="border-t border-slate-200/70">
+          <td class="py-1.5 px-3 font-mono text-slate-700">${formatDisplayDate(h.data_documento)}</td>
+          <td class="py-1.5 px-3 font-mono text-slate-700">
+            <button type="button" onclick="event.stopPropagation(); openInvoiceDetail(${h.documento_id})" class="text-indigo-700 hover:underline font-semibold cursor-pointer">
+              Fatt. ${escapeHtml(h.numero_documento || '')}
+            </button>
+          </td>
+          <td class="py-1.5 px-3 text-right font-mono font-semibold text-slate-800">${formatQty(h.quantita)} ${escapeHtml(h.unita_misura)}</td>
+          <td class="py-1.5 px-3 text-right font-mono font-bold text-slate-900">${formatUnitPrice(h.prezzo_unitario_netto)} / ${escapeHtml(h.unita_misura)}</td>
+          <td class="py-1.5 px-3 text-right font-mono text-slate-600">${formatCurrency(h.prezzo_totale_netto)}</td>
+        </tr>
+      `).join('');
+
+      histTr.innerHTML = `
+        <td colspan="5" class="px-6 py-3">
+          <div class="rounded-xl border border-slate-200 bg-white overflow-hidden">
+            <table class="w-full text-left text-xs border-collapse">
+              <thead>
+                <tr class="bg-slate-100 text-slate-500 uppercase text-[10px]">
+                  <th class="py-1.5 px-3">Data Fattura</th>
+                  <th class="py-1.5 px-3">Documento</th>
+                  <th class="py-1.5 px-3 text-right">Quantità</th>
+                  <th class="py-1.5 px-3 text-right">Prezzo Unit. Netto</th>
+                  <th class="py-1.5 px-3 text-right">Totale Riga</th>
+                </tr>
+              </thead>
+              <tbody>${rowsHtml}</tbody>
+            </table>
+          </div>
+        </td>
+      `;
+      tbody.appendChild(histTr);
+    });
+
+    lucide.createIcons();
+  } catch (err) {
+    console.error('Errore caricamento prodotti fornitore:', err);
+    tbody.innerHTML = `<tr><td colspan="5" class="py-8 text-center text-rose-500 text-xs">Errore durante il caricamento dei prodotti del fornitore.</td></tr>`;
+  }
+}
+
+function toggleSupplierProductHistory(idx) {
+  const row = document.getElementById(`prod-hist-row-${idx}`);
+  const chev = document.getElementById(`prod-chev-${idx}`);
+  if (!row) return;
+  const isHidden = row.classList.contains('hidden');
+  row.classList.toggle('hidden', !isHidden);
+  if (chev) {
+    chev.style.transform = isHidden ? 'rotate(90deg)' : 'rotate(0deg)';
+  }
+}
+
+function toggleSupplierExcludedLines() {
+  const box = document.getElementById('supplier-excluded-lines-box');
+  if (box) box.classList.toggle('hidden');
+}
+
+function backToInvoicesHub() {
+  openInvoicesView('suppliers');
+}
+
+function openInvoicesFunction(tab) {
+  if (tab === 'invoices' || tab === 'documents') openInvoicesView('documents');
+  else openInvoicesView('suppliers');
+}
+
+function switchInvoicesTab(tab) {
+  openInvoicesFunction(tab);
 }
 
 // Switcher Tab Sezione HACCP
@@ -5809,15 +6115,13 @@ function openMappingFromDrilldown() {
   });
 }
 
-// Vista Fatture
+// Vista Fatture Caricate (Archivio)
 async function loadInvoices() {
-  const search = document.getElementById('invoices-search').value.trim();
-  const stato = document.getElementById('invoices-status-filter').value;
-  const tipo = document.getElementById('invoices-type-filter').value;
+  const search = (document.getElementById('invoices-search')?.value || '').trim();
+  const tipo = document.getElementById('invoices-type-filter')?.value || '';
 
   let url = `/api/invoices?`;
   if (activeVenueId) url += `sede_id=${activeVenueId}&`;
-  if (stato) url += `stato=${encodeURIComponent(stato)}&`;
   if (tipo) url += `tipo=${encodeURIComponent(tipo)}&`;
   if (search) url += `search=${encodeURIComponent(search)}&`;
 
@@ -5825,24 +6129,29 @@ async function loadInvoices() {
     const res = await authFetch(url);
     const data = await res.json();
 
-    document.getElementById('invoices-count-label').textContent = data.total;
-    document.getElementById('nav-count-invoices').textContent = data.total;
+    const countLbl = document.getElementById('invoices-count-label');
+    const navCnt = document.getElementById('nav-count-invoices');
+    if (countLbl) countLbl.textContent = data.total;
+    if (navCnt) navCnt.textContent = data.total;
 
     const tbody = document.getElementById('invoices-table-body');
+    if (!tbody) return;
     tbody.innerHTML = '';
 
     if (!data.invoices || data.invoices.length === 0) {
       tbody.innerHTML = `
         <tr>
-          <td colspan="9" class="py-12 text-center text-slate-400">
+          <td colspan="7" class="py-12 text-center text-slate-400">
             <i data-lucide="inbox" class="w-8 h-8 text-slate-300 mx-auto mb-2"></i>
-            <span>Nessuna fattura trovata per questo locale.</span>
+            <span>Nessuna fattura caricata per questo locale.</span>
           </td>
         </tr>
       `;
       lucide.createIcons();
       return;
     }
+
+    const canDelete = currentUser && (currentUser.is_admin || userHasPermission('fatture.import') || userHasPermission('fatture.assign'));
 
     data.invoices.forEach(inv => {
       const tr = document.createElement('tr');
@@ -5851,18 +6160,7 @@ async function loadInvoices() {
         if (!e.target.closest('button')) openInvoiceDetail(inv.id);
       };
 
-      let sedeBadge = '';
-      if (inv.sede_id === 1 || inv.sede_nome === 'Krügel') {
-        sedeBadge = `<span class="px-2 py-0.5 rounded text-xs font-semibold badge-krugel">Krügel</span>`;
-      } else if (inv.sede_id === 2 || inv.sede_nome === 'Cafè L’Incontro') {
-        sedeBadge = `<span class="px-2 py-0.5 rounded text-xs font-semibold badge-incontro">Cafè L’Incontro</span>`;
-      } else if (inv.stato_assegnazione === 'PARZIALE' || inv.metodo_assegnazione === 'AUTO_DDT') {
-        sedeBadge = `<span class="px-2 py-0.5 rounded text-xs font-semibold badge-mixed">Mista (DDT separati)</span>`;
-      } else {
-        sedeBadge = `<span class="px-2 py-0.5 rounded text-xs font-semibold badge-unassigned">Da Assegnare</span>`;
-      }
-
-      let tipoBadge = `<span class="px-2 py-0.5 rounded text-[11px] font-semibold bg-slate-100 text-slate-700">${inv.tipo_documento}</span>`;
+      let tipoBadge = `<span class="px-2 py-0.5 rounded text-[11px] font-semibold bg-slate-100 text-slate-700">${escapeHtml(inv.tipo_documento)}</span>`;
       if (inv.tipo_documento === 'TD04') {
         tipoBadge = `<span class="px-2 py-0.5 rounded text-[11px] font-bold badge-nc">TD04 (Nota Credito)</span>`;
       } else if (inv.tipo_documento === 'TD24') {
@@ -5872,30 +6170,36 @@ async function loadInvoices() {
       const isNC = inv.tipo_documento === 'TD04';
       const totalDisplay = isNC ? `-${formatCurrency(inv.importo_totale)}` : formatCurrency(inv.importo_totale);
       const netDisplay = isNC ? `-${formatCurrency(inv.imponibile_totale)}` : formatCurrency(inv.imponibile_totale);
+      const safeNum = escapeHtml(inv.numero_documento || '').replace(/'/g, "\\'");
+      const safeSup = escapeHtml(inv.cedente_denominazione || '').replace(/'/g, "\\'");
 
       tr.innerHTML = `
         <td class="py-3 px-4">
-          <strong class="font-bold text-slate-900 block text-sm">${inv.numero_documento}</strong>
-          <span class="text-xs text-slate-500">${inv.data_documento}</span>
+          <strong class="font-bold text-slate-900 block text-sm">${escapeHtml(inv.numero_documento)}</strong>
+          <span class="text-xs text-slate-500 font-mono">${formatDisplayDate(inv.data_documento)}</span>
         </td>
         <td class="py-3 px-4">${tipoBadge}</td>
         <td class="py-3 px-4">
-          <span class="font-semibold text-slate-800 block">${inv.cedente_denominazione}</span>
-          <span class="text-xs text-slate-400">P.IVA: ${inv.cedente_piva || 'N.D.'}</span>
-        </td>
-        <td class="py-3 px-4">${sedeBadge}</td>
-        <td class="py-3 px-4 max-w-xs truncate text-xs text-slate-600" title="${inv.indirizzo_resa_estratto || ''}">
-          ${inv.indirizzo_resa_estratto || '<span class="text-slate-400 italic">Non presente nel file</span>'}
+          <span class="font-semibold text-slate-800 block">${escapeHtml(inv.cedente_denominazione)}</span>
+          <span class="text-xs text-slate-400 font-mono">P.IVA: ${escapeHtml(inv.cedente_piva || 'N.D.')}</span>
         </td>
         <td class="py-3 px-4 text-right font-mono text-slate-600 text-xs">${netDisplay}</td>
         <td class="py-3 px-4 text-right font-mono font-bold text-slate-900 ${isNC ? 'text-purple-700' : ''}">${totalDisplay}</td>
         <td class="py-3 px-4 text-center">
           <span class="px-2 py-0.5 rounded text-xs bg-slate-100 text-slate-700 font-semibold">${inv.tot_righe}</span>
         </td>
-        <td class="py-3 px-4 text-center">
-          <button onclick="openInvoiceDetail(${inv.id})" class="p-1.5 rounded-lg text-slate-500 hover:text-indigo-600 hover:bg-indigo-50">
-            <i data-lucide="eye" class="w-4 h-4"></i>
-          </button>
+        <td class="py-3 px-4 text-right">
+          <div class="flex items-center justify-end space-x-1.5">
+            <button type="button" onclick="openInvoiceDetail(${inv.id})" class="px-2.5 py-1 rounded-lg text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 border border-slate-200 inline-flex items-center space-x-1 cursor-pointer" title="Apri dettaglio righe XML">
+              <i data-lucide="eye" class="w-3.5 h-3.5"></i>
+              <span>Dettaglio</span>
+            </button>
+            ${canDelete ? `
+              <button type="button" onclick="deleteInvoiceFromArchive(${inv.id}, '${safeNum}', '${safeSup}')" class="px-2 py-1 rounded-lg text-xs font-bold text-rose-700 bg-rose-50 hover:bg-rose-100 border border-rose-200 inline-flex items-center space-x-1 cursor-pointer" title="Elimina fattura">
+                <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+              </button>
+            ` : ''}
+          </div>
         </td>
       `;
       tbody.appendChild(tr);
@@ -5907,19 +6211,34 @@ async function loadInvoices() {
   }
 }
 
+async function deleteInvoiceFromArchive(invoiceId, numDoc, supplierName) {
+  if (!confirm(`Vuoi eliminare definitivamente la fattura N. ${numDoc} di ${supplierName}?\n\nI relativi prodotti e prezzi verranno ricalcolati automaticamente.`)) {
+    return;
+  }
+  try {
+    const res = await authFetch(`/api/invoices/${invoiceId}`, { method: 'DELETE' });
+    const d = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(d.detail || 'Impossibile eliminare la fattura.');
+    showToast(d.message || 'Fattura eliminata con successo.', 'success');
+    loadInvoices();
+  } catch (err) {
+    showToast(err.message || 'Errore durante l\'eliminazione della fattura.', 'error');
+  }
+}
+
 async function openInvoiceDetail(invoiceId) {
   currentDetailInvoiceId = invoiceId;
   openModal('modal-invoice-detail');
   const tbody = document.getElementById('inv-modal-lines-body');
-  tbody.innerHTML = `<tr><td colspan="10" class="py-8 text-center text-slate-400">Caricamento dettagli fattura...</td></tr>`;
+  tbody.innerHTML = `<tr><td colspan="9" class="py-8 text-center text-slate-400">Caricamento dettagli fattura...</td></tr>`;
 
   try {
     const res = await authFetch(`/api/invoices/${invoiceId}`);
     const doc = await res.json();
 
     document.getElementById('inv-modal-title').textContent = `Fattura N. ${doc.numero_documento}`;
-    document.getElementById('inv-modal-supplier').textContent = `Cedente: ${doc.cedente_denominazione} • P.IVA: ${doc.cedente_piva || doc.cedente_codice_fiscale}`;
-    document.getElementById('inv-modal-date').textContent = doc.data_documento;
+    document.getElementById('inv-modal-supplier').textContent = `Cedente: ${doc.cedente_denominazione} • P.IVA: ${doc.cedente_piva || doc.cedente_codice_fiscale || 'N.D.'}`;
+    document.getElementById('inv-modal-date').textContent = formatDisplayDate(doc.data_documento);
     document.getElementById('inv-modal-total').textContent = formatCurrency(doc.importo_totale);
     document.getElementById('inv-modal-net').textContent = formatCurrency(doc.imponibile_totale);
     document.getElementById('inv-modal-delivery').textContent = doc.indirizzo_resa_estratto || 'Nessun indirizzo resa esplicito';
@@ -5930,35 +6249,24 @@ async function openInvoiceDetail(invoiceId) {
     else tBadge.className = 'px-2 py-0.5 rounded text-xs font-semibold bg-slate-200 text-slate-700';
 
     const vBadge = document.getElementById('inv-modal-venue-badge');
-    if (doc.sede_nome === 'Krügel') {
-      vBadge.textContent = 'Krügel (Via Nazionale)';
-      vBadge.className = 'px-2 py-0.5 rounded text-xs font-semibold badge-krugel';
-    } else if (doc.sede_nome === 'Cafè L’Incontro') {
-      vBadge.textContent = 'Cafè L’Incontro (Via Tamarisi 2)';
-      vBadge.className = 'px-2 py-0.5 rounded text-xs font-semibold badge-incontro';
-    } else if (doc.stato_assegnazione === 'PARZIALE' || doc.metodo_assegnazione === 'AUTO_DDT') {
-      vBadge.textContent = 'Mista (Krügel & L’Incontro per DDT)';
-      vBadge.className = 'px-2 py-0.5 rounded text-xs font-semibold badge-mixed';
-    } else {
-      vBadge.textContent = 'Da Assegnare';
-      vBadge.className = 'px-2 py-0.5 rounded text-xs font-semibold badge-unassigned';
+    if (vBadge) {
+      if (doc.sede_nome) {
+        vBadge.textContent = doc.sede_nome;
+        vBadge.className = doc.sede_id === 1 ? 'px-2 py-0.5 rounded text-xs font-semibold badge-krugel' : 'px-2 py-0.5 rounded text-xs font-semibold badge-incontro';
+      } else {
+        vBadge.textContent = activeVenueId === 1 ? 'Krügel – Lavis' : 'Cafè L’Incontro – Pergine';
+        vBadge.className = 'px-2 py-0.5 rounded text-xs font-semibold bg-slate-100 text-slate-700';
+      }
     }
 
     tbody.innerHTML = '';
     doc.righe.forEach(r => {
       const tr = document.createElement('tr');
-      tr.className = 'hover:bg-slate-50 transition-colors';
+      tr.className = r.is_product ? 'hover:bg-slate-50 transition-colors' : 'bg-slate-50/70 text-slate-400';
 
-      let lineVenueBadge = `<span class="px-2 py-0.5 rounded text-[10px] font-semibold badge-unassigned">Non assegnata</span>`;
-      if (r.sede_nome === 'Krügel') lineVenueBadge = `<span class="px-2 py-0.5 rounded text-[10px] font-semibold badge-krugel">Krügel</span>`;
-      else if (r.sede_nome === 'Cafè L’Incontro') lineVenueBadge = `<span class="px-2 py-0.5 rounded text-[10px] font-semibold badge-incontro">L’Incontro</span>`;
-
-      let prodTag = '';
-      if (r.prodotto_nome) {
-        prodTag = `<span class="font-semibold text-slate-800">${r.prodotto_nome}</span> <span class="text-[10px] text-slate-400">(${r.prodotto_um_base})</span>`;
-      } else {
-        prodTag = `<button onclick="openProductMappingModal({id: ${r.id}, descrizione: '${r.descrizione.replace(/'/g, "\\'")}'})" class="px-2 py-0.5 rounded text-[10px] font-bold bg-amber-100 text-amber-800 hover:bg-amber-200">+ Associa Prodotto</button>`;
-      }
+      const classBadge = r.is_product
+        ? `<span class="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">Prodotto</span>`
+        : `<span class="px-2 py-0.5 rounded text-[10px] font-semibold bg-slate-200 text-slate-600" title="${escapeHtml(r.classification_reason || '')}">Esclusa: ${escapeHtml(r.classification_reason || 'Non prodotto')}</span>`;
 
       let scontoStr = '-';
       if (r.sconto_percentuale > 0) scontoStr = `-${r.sconto_percentuale}%`;
@@ -5967,17 +6275,16 @@ async function openInvoiceDetail(invoiceId) {
       tr.innerHTML = `
         <td class="py-2.5 px-3 font-mono text-slate-400">${r.numero_linea}</td>
         <td class="py-2.5 px-3">
-          <span class="font-medium text-slate-900 block">${r.descrizione}</span>
-          <span class="text-[10px] text-slate-400 font-mono">Cod: ${r.codice_articolo || 'N.D.'}</span>
+          <span class="font-medium ${r.is_product ? 'text-slate-900' : 'text-slate-500'} block">${escapeHtml(r.descrizione)}</span>
+          <span class="text-[10px] text-slate-400 font-mono">Cod: ${escapeHtml(r.codice_articolo || 'N.D.')}</span>
         </td>
-        <td class="py-2.5 px-3 font-mono text-slate-600">${r.riferimento_ddt_numero ? `${r.riferimento_ddt_numero}` : '-'}</td>
-        <td class="py-2.5 px-3">${lineVenueBadge}</td>
-        <td class="py-2.5 px-3">${prodTag}</td>
-        <td class="py-2.5 px-3 text-right font-medium">${formatQty(r.quantita)} ${r.unita_misura}</td>
-        <td class="py-2.5 px-3 text-right text-slate-500">${formatCurrency(r.prezzo_unitario_lordo)}</td>
+        <td class="py-2.5 px-3 font-mono text-slate-500">${r.riferimento_ddt_numero ? escapeHtml(r.riferimento_ddt_numero) : '-'}</td>
+        <td class="py-2.5 px-3">${classBadge}</td>
+        <td class="py-2.5 px-3 text-right font-medium">${formatQty(r.quantita)} ${escapeHtml(r.unita_misura || '')}</td>
+        <td class="py-2.5 px-3 text-right text-slate-500">${formatUnitPrice(r.prezzo_unitario_lordo)}</td>
         <td class="py-2.5 px-3 text-right text-emerald-600 font-semibold">${scontoStr}</td>
-        <td class="py-2.5 px-3 text-right font-medium text-slate-800">${formatCurrency(r.prezzo_unitario_netto)}</td>
-        <td class="py-2.5 px-3 text-right font-mono font-bold text-slate-900">${formatCurrency(r.prezzo_totale_netto)}</td>
+        <td class="py-2.5 px-3 text-right font-medium ${r.is_product ? 'text-slate-800' : 'text-slate-500'}">${formatUnitPrice(r.prezzo_unitario_netto)}</td>
+        <td class="py-2.5 px-3 text-right font-mono font-bold ${r.is_product ? 'text-slate-900' : 'text-slate-500'}">${formatCurrency(r.prezzo_totale_netto)}</td>
       `;
       tbody.appendChild(tr);
     });
@@ -6343,6 +6650,9 @@ async function executeUpload() {
 
   const formData = new FormData();
   filesToUpload.forEach(f => formData.append('files', f));
+  if (activeVenueId) {
+    formData.append('sede_id', String(activeVenueId));
+  }
 
   try {
     const res = await authFetch('/api/invoices/upload', {
@@ -6352,12 +6662,11 @@ async function executeUpload() {
     const d = await res.json();
 
     closeModal('modal-upload');
-    showToast(`Importazione completata: ${d.imported} importate, ${d.duplicates} duplicati evitati.`);
+    showToast(`Importazione completata: ${d.imported} importate, ${d.duplicates} duplicati evitati.`, 'success');
 
-    if (currentInvoicesTab === 'invoices') loadInvoices();
-    else if (currentInvoicesTab === 'analytics') loadAnalytics();
-    else if (currentInvoicesTab === 'unassigned') loadUnassigned();
-    updateUnassignedBadge();
+    if (currentInvoicesView === 'documents') loadInvoices();
+    else if (currentInvoicesView === 'supplier-products') loadSelectedSupplierProducts();
+    else loadSuppliersList();
   } catch (err) {
     showToast('Errore durante il caricamento dei file XML o ZIP', 'error');
   } finally {

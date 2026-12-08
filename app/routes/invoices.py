@@ -1,13 +1,387 @@
 # Invoices Routes with Granular Permission Enforcement
 import json
 from fastapi import APIRouter, UploadFile, File, Form, HTTPException, Query, Depends
-from typing import List, Optional
+from typing import List, Optional, Dict, Any
 from app.database import get_db
 from app.services.importer.xml_importer import XmlFileImporter
+from app.services.invoice_product_classifier import (
+    classify_invoice_line,
+    normalize_product_display_and_key,
+    normalize_supplier_key,
+)
 from app.routes.auth import get_current_user
 from app.services.auth_service import user_has_permission
 
 router = APIRouter(prefix="/api/invoices", tags=["Fatture"])
+
+def _get_allowed_invoice_sede_ids(user: dict) -> List[int]:
+    if user.get("is_admin"):
+        return []
+    res = []
+    for s in user.get("authorized_sedi", []):
+        sid = s["id"] if isinstance(s, dict) else s
+        perms = user.get("permissions", {}).get(sid, [])
+        if "fatture.view" in perms or "*" in perms:
+            res.append(sid)
+    return res
+
+def _verify_invoices_view_access(user: dict, sede_id: Optional[int]) -> List[int]:
+    if sede_id:
+        if not user_has_permission(user, sede_id, "fatture.view"):
+            raise HTTPException(status_code=403, detail="Permesso non accordato per visualizzare le fatture di questa sede.")
+        return [sede_id]
+    if not user_has_permission(user, None, "fatture.view"):
+        raise HTTPException(status_code=403, detail="Non hai i permessi per accedere alla sezione Fatture e prezzi.")
+    allowed = _get_allowed_invoice_sede_ids(user)
+    if not user.get("is_admin") and not allowed:
+        raise HTTPException(status_code=403, detail="Nessuna sede autorizzata per la consultazione fatture.")
+    return allowed
+
+@router.get("/suppliers")
+def list_suppliers_summary(
+    sede_id: Optional[int] = None,
+    search: Optional[str] = None,
+    date_from: Optional[str] = None,
+    date_to: Optional[str] = None,
+    user: dict = Depends(get_current_user)
+):
+    """
+    Restituisce l'elenco alfabetico dei fornitori risultanti dalle fatture XML caricate,
+    con conteggio automatico dei prodotti reali estratti (escludendo righe non di prodotto).
+    """
+    allowed_sede_ids = _verify_invoices_view_access(user, sede_id)
+
+    conn = get_db()
+    cursor = conn.cursor()
+
+    query = """
+        SELECT
+            d.id AS documento_id,
+            d.tipo_documento,
+            d.numero_documento,
+            d.data_documento,
+            d.cedente_denominazione,
+            d.cedente_piva,
+            r.id AS riga_id,
+            r.codice_articolo,
+            r.descrizione,
+            r.quantita,
+            r.unita_misura,
+            r.prezzo_unitario_lordo,
+            r.prezzo_unitario_netto,
+            r.prezzo_totale_netto,
+            r.note
+        FROM documenti d
+        LEFT JOIN righe_fattura r ON r.documento_id = d.id
+        WHERE 1=1
+    """
+    params: List[Any] = []
+
+    if sede_id:
+        query += " AND (r.sede_id = ? OR (r.sede_id IS NULL AND (d.sede_id = ? OR d.sede_id IS NULL)))"
+        params.extend([sede_id, sede_id])
+    elif not user.get("is_admin") and allowed_sede_ids:
+        ph = ",".join(["?"] * len(allowed_sede_ids))
+        query += f" AND (r.sede_id IN ({ph}) OR (r.sede_id IS NULL AND (d.sede_id IN ({ph}) OR d.sede_id IS NULL)))"
+        params.extend(allowed_sede_ids + allowed_sede_ids)
+
+    if date_from:
+        query += " AND d.data_documento >= ?"
+        params.append(date_from)
+    if date_to:
+        query += " AND d.data_documento <= ?"
+        params.append(date_to)
+
+    cursor.execute(query, params)
+    rows = cursor.fetchall()
+    conn.close()
+
+    suppliers_map: Dict[str, Dict[str, Any]] = {}
+    all_doc_ids = set()
+
+    for row in rows:
+        doc_id = row["documento_id"]
+        all_doc_ids.add(doc_id)
+        den = (row["cedente_denominazione"] or "Fornitore non specificato").strip()
+        piva = (row["cedente_piva"] or "").strip()
+        s_key = normalize_supplier_key(den, piva)
+
+        if s_key not in suppliers_map:
+            suppliers_map[s_key] = {
+                "supplier_key": s_key,
+                "denominazione": den,
+                "piva": piva,
+                "doc_ids": set(),
+                "product_keys": set(),
+                "num_righe_prodotti": 0,
+                "num_righe_escluse": 0,
+                "totale_prodotti_netto": 0.0,
+                "prima_fattura_data": row["data_documento"],
+                "ultima_fattura_data": row["data_documento"],
+            }
+
+        entry = suppliers_map[s_key]
+        # Preferisce la denominazione più completa se varia tra fatture
+        if len(den) > len(entry["denominazione"]):
+            entry["denominazione"] = den
+        if piva and not entry["piva"]:
+            entry["piva"] = piva
+        entry["doc_ids"].add(doc_id)
+
+        dt = row["data_documento"] or ""
+        if dt and (not entry["prima_fattura_data"] or dt < entry["prima_fattura_data"]):
+            entry["prima_fattura_data"] = dt
+        if dt and (not entry["ultima_fattura_data"] or dt > entry["ultima_fattura_data"]):
+            entry["ultima_fattura_data"] = dt
+
+        if row["riga_id"] is not None:
+            is_prod, _ = classify_invoice_line(
+                descrizione=row["descrizione"],
+                quantita=row["quantita"],
+                prezzo_unitario_netto=row["prezzo_unitario_netto"],
+                prezzo_totale_netto=row["prezzo_totale_netto"],
+                prezzo_unitario_lordo=row["prezzo_unitario_lordo"],
+                unita_misura=row["unita_misura"],
+                tipo_documento=row["tipo_documento"],
+                note=row["note"],
+            )
+            if is_prod:
+                _, p_key, _ = normalize_product_display_and_key(row["descrizione"], row["unita_misura"])
+                entry["product_keys"].add(p_key)
+                entry["num_righe_prodotti"] += 1
+                entry["totale_prodotti_netto"] += float(row["prezzo_totale_netto"] or 0.0)
+            else:
+                entry["num_righe_escluse"] += 1
+
+    search_term = (search or "").strip().upper()
+    suppliers_list = []
+    total_distinct_products = 0
+
+    for entry in suppliers_map.values():
+        if search_term:
+            if search_term not in entry["denominazione"].upper() and search_term not in (entry["piva"] or "").upper():
+                continue
+        num_prod = len(entry["product_keys"])
+        total_distinct_products += num_prod
+        suppliers_list.append({
+            "supplier_key": entry["supplier_key"],
+            "denominazione": entry["denominazione"],
+            "piva": entry["piva"],
+            "num_fatture": len(entry["doc_ids"]),
+            "num_prodotti": num_prod,
+            "num_righe_prodotti": entry["num_righe_prodotti"],
+            "num_righe_escluse": entry["num_righe_escluse"],
+            "totale_prodotti_netto": round(entry["totale_prodotti_netto"], 2),
+            "prima_fattura_data": entry["prima_fattura_data"],
+            "ultima_fattura_data": entry["ultima_fattura_data"],
+        })
+
+    # Ordine alfabetico rigoroso A -> Z
+    suppliers_list.sort(key=lambda x: x["denominazione"].lower())
+
+    return {
+        "suppliers": suppliers_list,
+        "total_suppliers": len(suppliers_list),
+        "total_products": total_distinct_products,
+        "total_invoices": len(all_doc_ids),
+    }
+
+
+@router.get("/suppliers/products")
+def get_supplier_products(
+    supplier_key: str = Query(...),
+    sede_id: Optional[int] = None,
+    search: Optional[str] = None,
+    date_from: Optional[str] = None,
+    date_to: Optional[str] = None,
+    user: dict = Depends(get_current_user)
+):
+    """
+    Restituisce tutti i prodotti reali di un singolo fornitore in ordine alfabetico (A -> Z),
+    con prezzo più basso, prezzo medio ponderato, prezzo più alto e quantitativo fatturato.
+    Nessuna assegnazione manuale richiesta.
+    """
+    allowed_sede_ids = _verify_invoices_view_access(user, sede_id)
+
+    conn = get_db()
+    cursor = conn.cursor()
+
+    query = """
+        SELECT
+            d.id AS documento_id,
+            d.tipo_documento,
+            d.numero_documento,
+            d.data_documento,
+            d.cedente_denominazione,
+            d.cedente_piva,
+            r.id AS riga_id,
+            r.numero_linea,
+            r.codice_articolo,
+            r.descrizione,
+            r.quantita,
+            r.unita_misura,
+            r.prezzo_unitario_lordo,
+            r.prezzo_unitario_netto,
+            r.prezzo_totale_netto,
+            r.note
+        FROM documenti d
+        JOIN righe_fattura r ON r.documento_id = d.id
+        WHERE 1=1
+    """
+    params: List[Any] = []
+
+    if sede_id:
+        query += " AND (r.sede_id = ? OR (r.sede_id IS NULL AND (d.sede_id = ? OR d.sede_id IS NULL)))"
+        params.extend([sede_id, sede_id])
+    elif not user.get("is_admin") and allowed_sede_ids:
+        ph = ",".join(["?"] * len(allowed_sede_ids))
+        query += f" AND (r.sede_id IN ({ph}) OR (r.sede_id IS NULL AND (d.sede_id IN ({ph}) OR d.sede_id IS NULL)))"
+        params.extend(allowed_sede_ids + allowed_sede_ids)
+
+    if date_from:
+        query += " AND d.data_documento >= ?"
+        params.append(date_from)
+    if date_to:
+        query += " AND d.data_documento <= ?"
+        params.append(date_to)
+
+    query += " ORDER BY d.data_documento DESC, d.id DESC, r.numero_linea ASC"
+    cursor.execute(query, params)
+    rows = cursor.fetchall()
+    conn.close()
+
+    supplier_den = ""
+    supplier_piva = ""
+    doc_ids = set()
+    products_map: Dict[str, Dict[str, Any]] = {}
+    excluded_lines: List[Dict[str, Any]] = []
+
+    for row in rows:
+        den = (row["cedente_denominazione"] or "Fornitore non specificato").strip()
+        piva = (row["cedente_piva"] or "").strip()
+        if normalize_supplier_key(den, piva) != supplier_key:
+            continue
+
+        if len(den) > len(supplier_den):
+            supplier_den = den
+        if piva and not supplier_piva:
+            supplier_piva = piva
+        doc_ids.add(row["documento_id"])
+
+        is_prod, reason = classify_invoice_line(
+            descrizione=row["descrizione"],
+            quantita=row["quantita"],
+            prezzo_unitario_netto=row["prezzo_unitario_netto"],
+            prezzo_totale_netto=row["prezzo_totale_netto"],
+            prezzo_unitario_lordo=row["prezzo_unitario_lordo"],
+            unita_misura=row["unita_misura"],
+            tipo_documento=row["tipo_documento"],
+            note=row["note"],
+        )
+
+        if not is_prod:
+            excluded_lines.append({
+                "documento_id": row["documento_id"],
+                "data_documento": row["data_documento"],
+                "numero_documento": row["numero_documento"],
+                "descrizione": (row["descrizione"] or "").strip(),
+                "quantita": float(row["quantita"] or 0.0),
+                "unita_misura": row["unita_misura"] or "",
+                "prezzo_totale_netto": round(float(row["prezzo_totale_netto"] or 0.0), 2),
+                "motivo_esclusione": reason,
+            })
+            continue
+
+        display_name, p_key, um_norm = normalize_product_display_and_key(row["descrizione"], row["unita_misura"])
+        qty = float(row["quantita"] or 0.0)
+        pu_net = float(row["prezzo_unitario_netto"] or 0.0)
+        pt_net = float(row["prezzo_totale_netto"] or 0.0)
+        # Prezzo unitario effettivo dalla riga (coerente con eventuali sconti di riga)
+        effective_unit_price = round(pt_net / qty, 4) if qty > 0 else round(pu_net, 4)
+        if effective_unit_price <= 0:
+            effective_unit_price = round(pu_net, 4)
+
+        if p_key not in products_map:
+            products_map[p_key] = {
+                "nome": display_name,
+                "codice_articolo": (row["codice_articolo"] or "").strip(),
+                "unita_misura": um_norm,
+                "prezzo_min": effective_unit_price,
+                "prezzo_max": effective_unit_price,
+                "quantita_totale": 0.0,
+                "totale_speso": 0.0,
+                "num_acquisti": 0,
+                "ultimo_prezzo": effective_unit_price,
+                "ultima_data": row["data_documento"],
+                "storico": [],
+            }
+
+        p_entry = products_map[p_key]
+        if effective_unit_price < p_entry["prezzo_min"]:
+            p_entry["prezzo_min"] = effective_unit_price
+        if effective_unit_price > p_entry["prezzo_max"]:
+            p_entry["prezzo_max"] = effective_unit_price
+        if not p_entry["codice_articolo"] and row["codice_articolo"]:
+            p_entry["codice_articolo"] = row["codice_articolo"].strip()
+
+        p_entry["quantita_totale"] += qty
+        p_entry["totale_speso"] += pt_net
+        p_entry["num_acquisti"] += 1
+        p_entry["storico"].append({
+            "documento_id": row["documento_id"],
+            "data_documento": row["data_documento"],
+            "numero_documento": row["numero_documento"],
+            "quantita": round(qty, 3),
+            "unita_misura": um_norm,
+            "prezzo_unitario_netto": effective_unit_price,
+            "prezzo_totale_netto": round(pt_net, 2),
+        })
+
+    search_term = (search or "").strip().upper()
+    products_list = []
+    tot_spend_supplier = 0.0
+
+    for p_entry in products_map.values():
+        if search_term:
+            if search_term not in p_entry["nome"].upper() and search_term not in (p_entry["codice_articolo"] or "").upper():
+                continue
+
+        qty_tot = p_entry["quantita_totale"]
+        tot_speso = p_entry["totale_speso"]
+        tot_spend_supplier += tot_speso
+        avg_price = round(tot_speso / qty_tot, 4) if qty_tot > 0 else round(p_entry["prezzo_min"], 4)
+
+        products_list.append({
+            "nome": p_entry["nome"],
+            "codice_articolo": p_entry["codice_articolo"],
+            "unita_misura": p_entry["unita_misura"],
+            "prezzo_min": round(p_entry["prezzo_min"], 4),
+            "prezzo_medio": avg_price,
+            "prezzo_max": round(p_entry["prezzo_max"], 4),
+            "quantita_totale": round(qty_tot, 3),
+            "totale_speso": round(tot_speso, 2),
+            "num_acquisti": p_entry["num_acquisti"],
+            "ultimo_prezzo": p_entry["ultimo_prezzo"],
+            "ultima_data": p_entry["ultima_data"],
+            "storico": p_entry["storico"],
+        })
+
+    # Ordine alfabetico rigoroso A -> Z
+    products_list.sort(key=lambda x: (x["nome"].lower(), x["unita_misura"].lower()))
+
+    return {
+        "supplier": {
+            "supplier_key": supplier_key,
+            "denominazione": supplier_den or "Fornitore",
+            "piva": supplier_piva,
+            "num_fatture": len(doc_ids),
+            "num_prodotti": len(products_list),
+            "num_righe_escluse": len(excluded_lines),
+            "totale_prodotti_netto": round(tot_spend_supplier, 2),
+        },
+        "products": products_list,
+        "excluded_lines": excluded_lines,
+    }
 
 @router.get("")
 def list_invoices(
@@ -33,12 +407,10 @@ def list_invoices(
     cursor = conn.cursor()
 
     # Se l'utente non è admin, filtra per le sedi a cui ha effettivamente accesso
-    allowed_sede_ids = []
-    if not user.get("is_admin"):
-        allowed_sede_ids = [s["id"] for s in user.get("authorized_sedi", []) if "fatture.view" in user.get("permissions", {}).get(s["id"], [])]
-        if not allowed_sede_ids:
-            conn.close()
-            raise HTTPException(status_code=403, detail="Nessuna sede autorizzata per la consultazione fatture.")
+    allowed_sede_ids = _get_allowed_invoice_sede_ids(user)
+    if not user.get("is_admin") and not allowed_sede_ids:
+        conn.close()
+        raise HTTPException(status_code=403, detail="Nessuna sede autorizzata per la consultazione fatture.")
 
     query = """
     SELECT 
@@ -57,7 +429,7 @@ def list_invoices(
     params = []
 
     if sede_id:
-        query += " AND (d.sede_id = ? OR EXISTS (SELECT 1 FROM righe_fattura r WHERE r.documento_id = d.id AND r.sede_id = ?))"
+        query += " AND (d.sede_id = ? OR d.sede_id IS NULL OR EXISTS (SELECT 1 FROM righe_fattura r WHERE r.documento_id = d.id AND r.sede_id = ?))"
         params.extend([sede_id, sede_id])
     elif not user.get("is_admin") and allowed_sede_ids:
         placeholders = ",".join(["?"] * len(allowed_sede_ids))
@@ -153,6 +525,18 @@ def get_invoice_detail(invoice_id: int, user: dict = Depends(get_current_user)):
     rows = []
     for r in cursor.fetchall():
         row_dict = dict(r)
+        is_prod, reason = classify_invoice_line(
+            descrizione=row_dict.get("descrizione"),
+            quantita=row_dict.get("quantita", 0),
+            prezzo_unitario_netto=row_dict.get("prezzo_unitario_netto", 0),
+            prezzo_totale_netto=row_dict.get("prezzo_totale_netto", 0),
+            prezzo_unitario_lordo=row_dict.get("prezzo_unitario_lordo", 0),
+            unita_misura=row_dict.get("unita_misura"),
+            tipo_documento=doc_dict.get("tipo_documento"),
+            note=row_dict.get("note"),
+        )
+        row_dict["is_product"] = is_prod
+        row_dict["classification_reason"] = reason
         factor = row_dict["fattore_conversione"] or 1.0
         row_dict["quantita_base"] = round(row_dict["quantita"] * factor, 2)
         if row_dict["quantita"] * factor != 0:
@@ -168,10 +552,11 @@ def get_invoice_detail(invoice_id: int, user: dict = Depends(get_current_user)):
 @router.post("/upload")
 async def upload_invoices(
     files: List[UploadFile] = File(...),
+    sede_id: Optional[int] = Form(None),
     user: dict = Depends(get_current_user)
 ):
     # Verifica permesso di importazione
-    if not user_has_permission(user, None, "fatture.import"):
+    if not user_has_permission(user, sede_id, "fatture.import"):
         raise HTTPException(status_code=403, detail="Permesso non accordato per importare fatture.")
 
     conn = get_db()
@@ -186,13 +571,13 @@ async def upload_invoices(
         try:
             content = await file.read()
             if fname_lower.endswith(".zip") or file.content_type in ["application/zip", "application/x-zip-compressed"]:
-                zip_res = XmlFileImporter.process_zip_bytes(conn, content, fname)
+                zip_res = XmlFileImporter.process_zip_bytes(conn, content, fname, default_sede_id=sede_id)
                 results.append(zip_res)
                 imported += zip_res.get("imported", 0)
                 duplicates += zip_res.get("duplicates", 0)
                 errors += zip_res.get("errors", 0)
             else:
-                res = XmlFileImporter.process_file_bytes(conn, content, fname)
+                res = XmlFileImporter.process_file_bytes(conn, content, fname, default_sede_id=sede_id)
                 results.append(res)
                 if res.get("is_duplicate"):
                     duplicates += 1
@@ -256,7 +641,7 @@ def assign_invoice_to_venue(
 
 @router.delete("/{invoice_id}")
 def delete_invoice(invoice_id: int, user: dict = Depends(get_current_user)):
-    if not (user.get("is_admin") or user_has_permission(user, None, "fatture.assign")):
+    if not (user.get("is_admin") or user_has_permission(user, None, "fatture.assign") or user_has_permission(user, None, "fatture.import")):
         raise HTTPException(status_code=403, detail="Permesso non accordato per eliminare fatture.")
     conn = get_db()
     cursor = conn.cursor()

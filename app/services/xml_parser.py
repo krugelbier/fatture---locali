@@ -205,6 +205,7 @@ class FatturaPAParser:
                     codice_art = find_text(cod_elem, "CodiceValore")
 
                 descrizione = find_text(linea_el, "Descrizione", "")
+                tipo_cessione = find_text(linea_el, "TipoCessionePrestazione", "").strip().upper()
                 
                 # Se è una riga descrittiva o causale senza prezzo
                 prezzo_un_str = find_text(linea_el, "PrezzoUnitario", "0")
@@ -300,6 +301,7 @@ class FatturaPAParser:
                     "numero_linea": num_linea,
                     "codice_articolo": codice_art,
                     "descrizione": descrizione,
+                    "tipo_cessione": tipo_cessione,
                     "quantita": quantita,
                     "unita_misura": unita_misura,
                     "prezzo_unitario_lordo": prezzo_unitario_lordo,
