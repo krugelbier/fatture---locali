@@ -9,10 +9,9 @@ DB_PATH = os.environ.get("DB_PATH", os.path.join(os.path.dirname(os.path.dirname
 
 ALL_PERMISSIONS = [
     # Fatture e prezzi
-    ("fatture.view", "Fatture e prezzi", "Consultare fatture e analisi prezzi"),
-    ("fatture.import", "Fatture e prezzi", "Importare fatture"),
-    ("fatture.assign", "Fatture e prezzi", "Assegnarle o correggerne l'assegnazione"),
-    ("fatture.products", "Fatture e prezzi", "Gestire le associazioni tra prodotti"),
+    ("fatture.view", "Fatture e prezzi", "Consultare fatture, fornitori e tutti i prezzi"),
+    ("fatture.view_best_period", "Fatture e prezzi", "Consultare solo elenco fornitori e periodo prezzo più basso (senza mostrare alcun prezzo)"),
+    ("fatture.import", "Fatture e prezzi", "Importare ed eliminare fatture XML / ZIP"),
     # HACCP Cucina - Etichette
     ("haccp.labels.view", "HACCP Cucina – Etichette", "Consultare lo storico"),
     ("haccp.labels.create", "HACCP Cucina – Etichette", "Creare etichette e lotti"),

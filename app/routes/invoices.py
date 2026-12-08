@@ -112,25 +112,34 @@ def _compute_min_price_period(storico: List[Dict[str, Any]], prezzo_min: float, 
     }
 
 
-def _get_allowed_invoice_sede_ids(user: dict) -> List[int]:
+def _user_can_see_invoice_prices(user: dict, sede_id: Optional[int]) -> bool:
+    if user.get("is_admin"):
+        return True
+    return user_has_permission(user, sede_id, "fatture.view")
+
+def _get_allowed_invoice_sede_ids(user: dict, allow_best_period_only: bool = False) -> List[int]:
     if user.get("is_admin"):
         return []
     res = []
     for s in user.get("authorized_sedi", []):
         sid = s["id"] if isinstance(s, dict) else s
         perms = user.get("permissions", {}).get(sid, [])
-        if "fatture.view" in perms or "*" in perms:
+        if "fatture.view" in perms or "*" in perms or (allow_best_period_only and "fatture.view_best_period" in perms):
             res.append(sid)
     return res
 
-def _verify_invoices_view_access(user: dict, sede_id: Optional[int]) -> List[int]:
+def _verify_invoices_view_access(user: dict, sede_id: Optional[int], allow_best_period_only: bool = False) -> List[int]:
     if sede_id:
-        if not user_has_permission(user, sede_id, "fatture.view"):
+        has_full = user_has_permission(user, sede_id, "fatture.view")
+        has_limited = allow_best_period_only and user_has_permission(user, sede_id, "fatture.view_best_period")
+        if not (has_full or has_limited):
             raise HTTPException(status_code=403, detail="Permesso non accordato per visualizzare le fatture di questa sede.")
         return [sede_id]
-    if not user_has_permission(user, None, "fatture.view"):
-        raise HTTPException(status_code=403, detail="Non hai i permessi per accedere alla sezione Fatture e prezzi.")
-    allowed = _get_allowed_invoice_sede_ids(user)
+    has_full = user_has_permission(user, None, "fatture.view")
+    has_limited = allow_best_period_only and user_has_permission(user, None, "fatture.view_best_period")
+    if not (has_full or has_limited):
+        raise HTTPException(status_code=403, detail="Non hai i permessi per accedere alla sezione Fatture.")
+    allowed = _get_allowed_invoice_sede_ids(user, allow_best_period_only=allow_best_period_only)
     if not user.get("is_admin") and not allowed:
         raise HTTPException(status_code=403, detail="Nessuna sede autorizzata per la consultazione fatture.")
     return allowed
@@ -147,7 +156,8 @@ def list_suppliers_summary(
     Restituisce l'elenco alfabetico dei fornitori risultanti dalle fatture XML caricate,
     con conteggio automatico dei prodotti reali estratti (escludendo righe non di prodotto).
     """
-    allowed_sede_ids = _verify_invoices_view_access(user, sede_id)
+    allowed_sede_ids = _verify_invoices_view_access(user, sede_id, allow_best_period_only=True)
+    can_see_prices = _user_can_see_invoice_prices(user, sede_id)
 
     conn = get_db()
     cursor = conn.cursor()
@@ -268,8 +278,8 @@ def list_suppliers_summary(
             "num_fatture": len(entry["doc_ids"]),
             "num_prodotti": num_prod,
             "num_righe_prodotti": entry["num_righe_prodotti"],
-            "num_righe_escluse": entry["num_righe_escluse"],
-            "totale_prodotti_netto": round(entry["totale_prodotti_netto"], 2),
+            "num_righe_escluse": entry["num_righe_escluse"] if can_see_prices else 0,
+            "totale_prodotti_netto": round(entry["totale_prodotti_netto"], 2) if can_see_prices else None,
             "prima_fattura_data": entry["prima_fattura_data"],
             "ultima_fattura_data": entry["ultima_fattura_data"],
         })
@@ -282,6 +292,7 @@ def list_suppliers_summary(
         "total_suppliers": len(suppliers_list),
         "total_products": total_distinct_products,
         "total_invoices": len(all_doc_ids),
+        "hide_prices": not can_see_prices,
     }
 
 
@@ -299,7 +310,8 @@ def get_supplier_products(
     con prezzo più basso, prezzo medio ponderato, prezzo più alto e quantitativo fatturato.
     Nessuna assegnazione manuale richiesta.
     """
-    allowed_sede_ids = _verify_invoices_view_access(user, sede_id)
+    allowed_sede_ids = _verify_invoices_view_access(user, sede_id, allow_best_period_only=True)
+    can_see_prices = _user_can_see_invoice_prices(user, sede_id)
 
     conn = get_db()
     cursor = conn.cursor()
@@ -452,23 +464,40 @@ def get_supplier_products(
         avg_price = round(tot_speso / qty_tot, 4) if qty_tot > 0 else p_min
         period_info = _compute_min_price_period(p_entry["storico"], p_min, p_max)
 
+        storico_out = []
+        for h in p_entry["storico"]:
+            is_min_row = abs(float(h.get("prezzo_unitario_netto") or 0.0) - p_min) <= 0.0005
+            if can_see_prices:
+                storico_out.append({**h, "is_min_price": is_min_row})
+            else:
+                storico_out.append({
+                    "documento_id": None,
+                    "data_documento": h["data_documento"],
+                    "numero_documento": h["numero_documento"],
+                    "quantita": h["quantita"],
+                    "unita_misura": h["unita_misura"],
+                    "prezzo_unitario_netto": None,
+                    "prezzo_totale_netto": None,
+                    "is_min_price": is_min_row,
+                })
+
         products_list.append({
             "nome": p_entry["nome"],
             "codice_articolo": p_entry["codice_articolo"],
             "unita_misura": p_entry["unita_misura"],
-            "prezzo_min": p_min,
-            "prezzo_medio": avg_price,
-            "prezzo_max": p_max,
+            "prezzo_min": p_min if can_see_prices else None,
+            "prezzo_medio": avg_price if can_see_prices else None,
+            "prezzo_max": p_max if can_see_prices else None,
             "periodo_prezzo_min": period_info["periodo_prezzo_min"],
             "periodo_prezzo_min_dettaglio": period_info["periodo_prezzo_min_dettaglio"],
             "data_prezzo_min_prima": period_info["data_prezzo_min_prima"],
             "data_prezzo_min_ultima": period_info["data_prezzo_min_ultima"],
             "quantita_totale": round(qty_tot, 3),
-            "totale_speso": round(tot_speso, 2),
+            "totale_speso": round(tot_speso, 2) if can_see_prices else None,
             "num_acquisti": p_entry["num_acquisti"],
-            "ultimo_prezzo": p_entry["ultimo_prezzo"],
+            "ultimo_prezzo": p_entry["ultimo_prezzo"] if can_see_prices else None,
             "ultima_data": p_entry["ultima_data"],
-            "storico": p_entry["storico"],
+            "storico": storico_out,
         })
 
     # Ordine alfabetico rigoroso A -> Z
@@ -481,11 +510,12 @@ def get_supplier_products(
             "piva": supplier_piva,
             "num_fatture": len(doc_ids),
             "num_prodotti": len(products_list),
-            "num_righe_escluse": len(excluded_lines),
-            "totale_prodotti_netto": round(tot_spend_supplier, 2),
+            "num_righe_escluse": len(excluded_lines) if can_see_prices else 0,
+            "totale_prodotti_netto": round(tot_spend_supplier, 2) if can_see_prices else None,
         },
         "products": products_list,
-        "excluded_lines": excluded_lines,
+        "excluded_lines": excluded_lines if can_see_prices else [],
+        "hide_prices": not can_see_prices,
     }
 
 

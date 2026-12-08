@@ -592,7 +592,7 @@ function navigateToChooseSection() {
   const cardHaccp = document.getElementById('card-section-haccp');
 
   const hasInvoices = currentUser.is_admin || userHasAnyPermission([
-    'fatture.view', 'fatture.import', 'fatture.assign', 'fatture.products'
+    'fatture.view', 'fatture.view_best_period', 'fatture.import', 'fatture.assign', 'fatture.products'
   ], activeVenueId);
 
   const hasHaccp = currentUser.is_admin || userHasAnyPermission([
@@ -656,7 +656,22 @@ function enterSection(sectionName) {
   if (sectionName === 'invoices') {
     document.getElementById('section-invoices-content').classList.remove('hidden');
     document.getElementById('section-haccp-content').classList.add('hidden');
-    document.getElementById('invoices-venue-label').textContent = venueName;
+
+    const seePrices = canUserSeeInvoicePrices();
+    const subEl = document.getElementById('invoices-subtitle-text');
+    if (subEl) {
+      subEl.innerHTML = seePrices
+        ? `Prezzi e quantitativi estratti automaticamente dai file XML per <span id="invoices-venue-label" class="font-bold text-slate-800">${escapeHtml(venueName)}</span>`
+        : `Elenco fornitori e periodo con prezzo più basso (senza prezzi) per <span id="invoices-venue-label" class="font-bold text-slate-800">${escapeHtml(venueName)}</span>`;
+    } else {
+      const vl = document.getElementById('invoices-venue-label');
+      if (vl) vl.textContent = venueName;
+    }
+
+    const btnDocsMode = document.getElementById('btn-inv-mode-documents');
+    if (btnDocsMode) {
+      btnDocsMode.classList.toggle('hidden', !seePrices);
+    }
 
     // Controlla permessi per bottoni fatture
     const btnUpload = document.getElementById('btn-open-upload-modal');
@@ -854,7 +869,14 @@ function formatUnitPrice(val) {
   }).format(num);
 }
 
+function canUserSeeInvoicePrices() {
+  return Boolean(currentUser && (currentUser.is_admin || userHasPermission('fatture.view')));
+}
+
 function openInvoicesView(viewName) {
+  if (viewName === 'documents' && !canUserSeeInvoicePrices()) {
+    viewName = 'suppliers';
+  }
   currentInvoicesView = viewName;
   currentInvoicesTab = viewName;
   if (alertsPollingTimer) { clearInterval(alertsPollingTimer); alertsPollingTimer = null; }
@@ -1115,9 +1137,23 @@ async function loadSelectedSupplierProducts() {
 
     const sup = data.supplier || {};
     selectedSupplierMeta = sup;
+    const hidePrices = Boolean(data.hide_prices) || !canUserSeeInvoicePrices();
+    const visibleColSpan = hidePrices ? 3 : 6;
     const products = data.products || [];
-    const excluded = data.excluded_lines || [];
+    const excluded = hidePrices ? [] : (data.excluded_lines || []);
     cachedSupplierProducts = products;
+
+    // Mostra o nasconde le colonne prezzo in base al permesso dell'account
+    ['th-col-price-min', 'th-col-price-avg', 'th-col-price-max'].forEach(thId => {
+      const th = document.getElementById(thId);
+      if (th) th.classList.toggle('hidden', hidePrices);
+    });
+    const tableHint = document.getElementById('supplier-products-table-hint');
+    if (tableHint) {
+      tableHint.innerHTML = hidePrices
+        ? 'Elenco prodotti in ordine alfabetico (<strong class="text-slate-800">A → Z</strong>) — periodo migliore d\'acquisto (prezzi nascosti)'
+        : 'Elenco prodotti in ordine alfabetico (<strong class="text-slate-800">A → Z</strong>) — prezzi unitari netti (esclusi trasporto, cauzioni e note)';
+    }
 
     const nameEl = document.getElementById('supplier-detail-name');
     const metaEl = document.getElementById('supplier-detail-meta');
@@ -1131,12 +1167,18 @@ async function loadSelectedSupplierProducts() {
     }
 
     if (nameEl) nameEl.textContent = sup.denominazione || 'Fornitore';
-    if (metaEl) metaEl.textContent = `${sup.piva ? 'P.IVA ' + sup.piva + ' • ' : ''}Totale prodotti fatturati: ${formatCurrency(sup.totale_prodotti_netto || 0)}`;
+    if (metaEl) {
+      if (hidePrices) {
+        metaEl.textContent = sup.piva ? `P.IVA ${sup.piva} • Visualizzazione periodo migliore (senza prezzi)` : 'Visualizzazione periodo migliore (senza prezzi)';
+      } else {
+        metaEl.textContent = `${sup.piva ? 'P.IVA ' + sup.piva + ' • ' : ''}Totale prodotti fatturati: ${formatCurrency(sup.totale_prodotti_netto || 0)}`;
+      }
+    }
     if (prodBadge) prodBadge.textContent = `${products.length} ${products.length === 1 ? 'prodotto' : 'prodotti'}`;
     if (invBadge) invBadge.textContent = `${sup.num_fatture || 0} ${(sup.num_fatture || 0) === 1 ? 'fattura' : 'fatture'}`;
 
     if (btnExcl) {
-      if (excluded.length > 0) {
+      if (!hidePrices && excluded.length > 0) {
         btnExcl.textContent = `Righe escluse (${excluded.length})`;
         btnExcl.classList.remove('hidden');
       } else {
@@ -1160,7 +1202,7 @@ async function loadSelectedSupplierProducts() {
     if (products.length === 0) {
       tbody.innerHTML = `
         <tr>
-          <td colspan="6" class="py-10 text-center text-slate-400 text-xs">
+          <td colspan="${visibleColSpan}" class="py-10 text-center text-slate-400 text-xs">
             Nessun prodotto trovato per questo fornitore con i filtri selezionati.
           </td>
         </tr>
@@ -1175,7 +1217,7 @@ async function loadSelectedSupplierProducts() {
       tr.className = 'hover:bg-amber-50/40 transition-colors cursor-pointer';
       tr.onclick = () => toggleSupplierProductHistory(idx);
 
-      const hasVariation = p.prezzo_max > p.prezzo_min + 0.0001;
+      const hasVariation = !hidePrices && (p.prezzo_max > p.prezzo_min + 0.0001);
       const periodLabel = p.periodo_prezzo_min || '--';
       const periodDetail = p.periodo_prezzo_min_dettaglio || '';
 
@@ -1188,15 +1230,16 @@ async function loadSelectedSupplierProducts() {
               <div class="flex flex-wrap items-center gap-2 mt-0.5 text-[11px] text-slate-500">
                 ${p.codice_articolo ? `<span class="font-mono">Cod: ${escapeHtml(p.codice_articolo)}</span>` : ''}
                 <span>${p.num_acquisti} ${p.num_acquisti === 1 ? 'acquisto' : 'acquisti'}</span>
-                <span>• Totale: <strong class="font-mono text-slate-700">${formatCurrency(p.totale_speso)}</strong></span>
+                ${!hidePrices ? `<span>• Totale: <strong class="font-mono text-slate-700">${formatCurrency(p.totale_speso)}</strong></span>` : ''}
               </div>
             </div>
           </div>
         </td>
+        ${!hidePrices ? `
         <td class="py-3 px-4 text-right whitespace-nowrap">
           <span class="font-mono font-bold text-emerald-700 text-sm">${formatUnitPrice(p.prezzo_min)}</span>
           <span class="block text-[10px] text-slate-400">al ${escapeHtml(p.unita_misura)}</span>
-        </td>
+        </td>` : ''}
         <td class="py-3 px-4 text-left bg-emerald-50/40 whitespace-nowrap">
           <span class="inline-flex items-center space-x-1 px-2 py-0.5 rounded-md bg-emerald-100/80 text-emerald-900 border border-emerald-200 font-bold text-xs">
             <i data-lucide="calendar" class="w-3 h-3 text-emerald-700"></i>
@@ -1204,6 +1247,7 @@ async function loadSelectedSupplierProducts() {
           </span>
           ${periodDetail ? `<span class="block text-[10px] text-emerald-800/80 font-mono mt-0.5">${escapeHtml(periodDetail)}</span>` : ''}
         </td>
+        ${!hidePrices ? `
         <td class="py-3 px-4 text-right whitespace-nowrap bg-amber-50/50">
           <span class="font-mono font-black text-amber-900 text-sm">${formatUnitPrice(p.prezzo_medio)}</span>
           <span class="block text-[10px] text-amber-700/80">media / ${escapeHtml(p.unita_misura)}</span>
@@ -1211,7 +1255,7 @@ async function loadSelectedSupplierProducts() {
         <td class="py-3 px-4 text-right whitespace-nowrap">
           <span class="font-mono font-bold ${hasVariation ? 'text-rose-700' : 'text-slate-700'} text-sm">${formatUnitPrice(p.prezzo_max)}</span>
           <span class="block text-[10px] text-slate-400">al ${escapeHtml(p.unita_misura)}</span>
-        </td>
+        </td>` : ''}
         <td class="py-3 px-4 text-right whitespace-nowrap">
           <span class="inline-flex items-center px-2.5 py-1 rounded-lg bg-slate-100 border border-slate-200 font-mono font-black text-slate-900 text-sm">
             ${formatQty(p.quantita_totale)} ${escapeHtml(p.unita_misura)}
@@ -1220,12 +1264,24 @@ async function loadSelectedSupplierProducts() {
       `;
       tbody.appendChild(tr);
 
-      // Riga espandibile con lo storico fatture del singolo prodotto
+      // Riga espandibile con lo storico acquisti del singolo prodotto
       const histTr = document.createElement('tr');
       histTr.id = `prod-hist-row-${idx}`;
       histTr.className = 'hidden bg-slate-50/90';
       const rowsHtml = (p.storico || []).map(h => {
-        const isMinRow = Math.abs((h.prezzo_unitario_netto || 0) - (p.prezzo_min || 0)) <= 0.0005;
+        const isMinRow = Boolean(h.is_min_price) || (!hidePrices && Math.abs((h.prezzo_unitario_netto || 0) - (p.prezzo_min || 0)) <= 0.0005);
+        if (hidePrices) {
+          return `
+          <tr class="border-t border-slate-200/70 ${isMinRow ? 'bg-emerald-50/50' : ''}">
+            <td class="py-1.5 px-3 font-mono text-slate-700">${formatDisplayDate(h.data_documento)}</td>
+            <td class="py-1.5 px-3 font-mono text-slate-600">Fatt. ${escapeHtml(h.numero_documento || '')}</td>
+            <td class="py-1.5 px-3 text-right font-mono font-semibold text-slate-800">${formatQty(h.quantita)} ${escapeHtml(h.unita_misura)}</td>
+            <td class="py-1.5 px-3 text-right">
+              ${isMinRow ? '<span class="px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 text-[10px] font-bold">Periodo migliore</span>' : '<span class="text-slate-400 text-[10px]">—</span>'}
+            </td>
+          </tr>
+          `;
+        }
         return `
         <tr class="border-t border-slate-200/70 ${isMinRow && hasVariation ? 'bg-emerald-50/50' : ''}">
           <td class="py-1.5 px-3 font-mono text-slate-700">${formatDisplayDate(h.data_documento)}</td>
@@ -1245,7 +1301,7 @@ async function loadSelectedSupplierProducts() {
       }).join('');
 
       histTr.innerHTML = `
-        <td colspan="6" class="px-6 py-3">
+        <td colspan="${visibleColSpan}" class="px-6 py-3">
           <div class="rounded-xl border border-slate-200 bg-white overflow-hidden">
             <table class="w-full text-left text-xs border-collapse">
               <thead>
@@ -1253,8 +1309,9 @@ async function loadSelectedSupplierProducts() {
                   <th class="py-1.5 px-3">Data Fattura</th>
                   <th class="py-1.5 px-3">Documento</th>
                   <th class="py-1.5 px-3 text-right">Quantità</th>
-                  <th class="py-1.5 px-3 text-right">Prezzo Unit. Netto</th>
-                  <th class="py-1.5 px-3 text-right">Totale Riga</th>
+                  ${hidePrices
+                    ? '<th class="py-1.5 px-3 text-right">Indicazione</th>'
+                    : '<th class="py-1.5 px-3 text-right">Prezzo Unit. Netto</th><th class="py-1.5 px-3 text-right">Totale Riga</th>'}
                 </tr>
               </thead>
               <tbody>${rowsHtml}</tbody>
@@ -1268,7 +1325,7 @@ async function loadSelectedSupplierProducts() {
     lucide.createIcons();
   } catch (err) {
     console.error('Errore caricamento prodotti fornitore:', err);
-    tbody.innerHTML = `<tr><td colspan="6" class="py-8 text-center text-rose-500 text-xs">Errore durante il caricamento dei prodotti del fornitore.</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="${canUserSeeInvoicePrices() ? 6 : 3}" class="py-8 text-center text-rose-500 text-xs">Errore durante il caricamento dei prodotti del fornitore.</td></tr>`;
   }
 }
 
@@ -5802,6 +5859,7 @@ function renderPermissionsMatrix(assignedMap = {}) {
         permsCheckboxes += `
           <label class="flex items-center space-x-2 text-xs cursor-pointer hover:bg-slate-50 p-1 rounded">
             <input type="checkbox" data-sede="${s.id}" data-perm="${p.code}" ${isChecked ? 'checked' : ''}
+              onchange="handlePermCheckboxConflict(this)"
               class="perm-checkbox rounded border-slate-300 text-indigo-600 focus:ring-indigo-500 w-3.5 h-3.5">
             <span class="text-slate-700">${p.label}</span>
           </label>
@@ -5842,9 +5900,29 @@ function renderPermissionsMatrix(assignedMap = {}) {
   });
 }
 
+function handlePermCheckboxConflict(cb) {
+  if (!cb || !cb.checked) return;
+  const sedeId = cb.dataset.sede;
+  const perm = cb.dataset.perm;
+  // Evita conflitto tra "tutti i prezzi" e "solo periodo prezzo più basso senza prezzi"
+  if (perm === 'fatture.view_best_period') {
+    const fullCb = document.querySelector(`input[data-sede="${sedeId}"][data-perm="fatture.view"]`);
+    if (fullCb) fullCb.checked = false;
+  } else if (perm === 'fatture.view') {
+    const limitedCb = document.querySelector(`input[data-sede="${sedeId}"][data-perm="fatture.view_best_period"]`);
+    if (limitedCb) limitedCb.checked = false;
+  }
+}
+
 function selectAllPermsForVenue(sedeId, checkState) {
   const checkboxes = document.querySelectorAll(`input[data-sede="${sedeId}"]`);
-  checkboxes.forEach(cb => cb.checked = checkState);
+  checkboxes.forEach(cb => {
+    if (checkState && cb.dataset.perm === 'fatture.view_best_period') {
+      cb.checked = false; // "Tutti" abilita la vista completa fatture.view
+    } else {
+      cb.checked = checkState;
+    }
+  });
 }
 
 function selectPresetPermsForVenue(sedeId, preset) {
