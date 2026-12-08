@@ -1410,7 +1410,7 @@ function adjustPiecesInput(delta) {
   updateLabelPreviewFromForm();
 }
 
-async function loadHaccpLabels() {
+async function loadHaccpLabels(selectProductId = null) {
   try {
     // 0. Carica eventuale banner lampeggiante scadenze oggi
     loadLabelsExpiringAlert();
@@ -1433,10 +1433,12 @@ async function loadHaccpLabels() {
       selectEl.appendChild(opt);
     });
 
-    // 2. Proponi data e ora correnti
+    // 2. Proponi data e ora correnti (mantenendo quella già impostata se si sta solo aggiungendo un prodotto)
     const now = new Date();
     const dtPrepEl = document.getElementById('label-dt-prep');
-    dtPrepEl.value = formatForDatetimeLocal(now);
+    if (dtPrepEl && (!selectProductId || !dtPrepEl.value)) {
+      dtPrepEl.value = formatForDatetimeLocal(now);
+    }
 
     // Operatore predefinito dall'account
     const opEl = document.getElementById('label-preparato-da');
@@ -1451,8 +1453,11 @@ async function loadHaccpLabels() {
       lottoPrevEl.textContent = `${pref} (generato al salvataggio)`;
     }
 
-    // Seleziona il primo prodotto se disponibile
-    if (cachedHaccpProducts.length > 0 && !selectEl.value) {
+    // Se è stato appena creato un nuovo prodotto, lo seleziona subito per l'etichetta corrente
+    if (selectProductId && cachedHaccpProducts.some(p => String(p.id) === String(selectProductId))) {
+      selectEl.value = String(selectProductId);
+      handleLabelProductSelect(selectEl);
+    } else if (cachedHaccpProducts.length > 0 && !selectEl.value) {
       selectEl.value = cachedHaccpProducts[0].id;
       handleLabelProductSelect(selectEl);
     } else {
@@ -2155,8 +2160,8 @@ async function handleSaveHaccpProductSubmit(event) {
       return;
     }
     closeModal('modal-haccp-product');
-    showToast(data.message);
-    loadHaccpLabels();
+    showToast(`Prodotto "${nome}" salvato e selezionato per l'etichetta!`, 'success');
+    await loadHaccpLabels(data.id);
   } catch (err) {
     console.error(err);
     showToast(err.message || 'Errore durante il salvataggio del prodotto.', 'error');
