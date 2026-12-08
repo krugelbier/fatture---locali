@@ -697,6 +697,9 @@
           <!-- Popolato dinamicamente da updateHaccpAlerts() -->
         </div>
 
+        <!-- UNICO BANNER LAMPEGGIANTE COMPATTO PRODOTTI IN SCADENZA (APRE POPUP GESTIONE / RINNOVA) -->
+        <div id="labels-expiring-alert-banner" class="hidden"></div>
+
         <!-- 2.0 MACRO-HUB HACCP (SCELTA AREA: CUCINA vs BAR) -->
         <div id="haccp-macro-hub-view" class="space-y-6">
           <div class="flex flex-wrap items-center justify-between gap-3 bg-white p-5 rounded-2xl border border-amber-200/80 shadow-sm brand-card-accent">
@@ -1056,8 +1059,6 @@
             </div>
           </div>
 
-          <!-- Banner Lampeggiante Avviso Scadenze Oggi (Animato) -->
-          <div id="labels-expiring-alert-banner" class="hidden"></div>
           <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
             
             <!-- Modulo Compilazione Etichetta (Tablet Friendly) -->
@@ -3962,6 +3963,90 @@
     </div>
   </div>
 
+  <!-- MODAL POPUP: PRODOTTI IN SCADENZA (ELENCO + CONSUMATO + RINNOVA CON STAMPA) -->
+  <div id="modal-expiring-labels" class="fixed inset-0 z-50 overflow-y-auto bg-slate-900/65 backdrop-blur-sm flex items-center justify-center hidden p-4">
+    <div class="bg-white rounded-2xl border-2 border-red-500/70 shadow-2xl w-full max-w-2xl max-h-[90vh] flex flex-col overflow-hidden">
+      <div class="p-4 bg-gradient-to-r from-red-900 to-[#0B0C10] text-white flex items-center justify-between gap-3 flex-shrink-0">
+        <div class="flex items-center space-x-3 min-w-0">
+          <div class="w-10 h-10 rounded-xl bg-red-500/25 border border-red-400/50 flex items-center justify-center text-xl flex-shrink-0">
+            ⚠️
+          </div>
+          <div class="min-w-0">
+            <div class="flex items-center space-x-2 flex-wrap">
+              <h3 class="font-black text-base text-white">Prodotti in Scadenza HACCP</h3>
+              <span id="expiring-modal-count-badge" class="px-2 py-0.5 rounded-full text-[11px] font-black bg-white text-red-700">0</span>
+            </div>
+            <p class="text-xs text-red-200 mt-0.5">Segna il prodotto come consumato oppure rinnova e stampa la nuova etichetta</p>
+          </div>
+        </div>
+        <button type="button" onclick="closeExpiringLabelsModal()" class="p-1.5 rounded-lg text-red-200 hover:text-white hover:bg-white/10 transition-colors cursor-pointer">
+          <i data-lucide="x" class="w-5 h-5"></i>
+        </button>
+      </div>
+
+      <div class="flex-1 overflow-y-auto p-4 sm:p-5 space-y-4">
+        <!-- Pannello Conferma Rinnovo Etichetta (visibile dopo clic su 'Rinnova') -->
+        <div id="expiring-renew-panel" class="hidden rounded-2xl border-2 border-amber-400 bg-amber-50/90 p-4 space-y-3 shadow-sm">
+          <div class="flex items-start justify-between gap-2 pb-2 border-b border-amber-200">
+            <div>
+              <span class="text-[10px] font-black uppercase tracking-wider text-amber-800 bg-amber-200/70 px-2 py-0.5 rounded-full">Rinnovo Automatico Etichetta</span>
+              <h4 id="renew-panel-product-title" class="text-base font-black text-slate-900 mt-1">Prodotto</h4>
+              <p id="renew-panel-subtitle" class="text-xs text-slate-600 mt-0.5">La scadenza è spostata automaticamente in avanti delle stesse ore originali.</p>
+            </div>
+            <button type="button" onclick="cancelRenewLotPanel()" class="text-xs font-semibold text-slate-500 hover:text-slate-800 px-2 py-1 rounded-lg hover:bg-amber-100 cursor-pointer">
+              Annulla
+            </button>
+          </div>
+
+          <form onsubmit="submitRenewLotForm(event)" class="space-y-3 text-xs">
+            <input type="hidden" id="renew-lot-id">
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label class="block font-bold text-slate-700 mb-1">Nuova Data/Ora Preparazione *</label>
+                <input type="datetime-local" id="renew-dt-prep" required class="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white font-mono text-xs">
+              </div>
+              <div>
+                <label class="block font-bold text-emerald-900 mb-1">Nuova Data/Ora Scadenza *</label>
+                <input type="datetime-local" id="renew-dt-exp" required class="w-full px-3 py-2 rounded-lg border-2 border-emerald-400 bg-emerald-50/50 font-mono font-bold text-emerald-950 text-xs">
+              </div>
+            </div>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label class="block font-bold text-slate-700 mb-1">Operatore *</label>
+                <input type="text" id="renew-operatore" required class="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white text-xs">
+              </div>
+              <div>
+                <label class="block font-bold text-slate-700 mb-1">Numero di Etichette (Pezzi) *</label>
+                <input type="number" id="renew-num-pezzi" required min="1" max="100" value="1" class="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white font-bold text-xs">
+              </div>
+            </div>
+            <div class="pt-2 flex flex-wrap items-center justify-end gap-2 border-t border-amber-200/80">
+              <button type="button" onclick="cancelRenewLotPanel()" class="px-3.5 py-2 rounded-xl text-xs font-semibold text-slate-600 hover:bg-amber-100 cursor-pointer">
+                Annulla
+              </button>
+              <button type="submit" id="btn-confirm-renew-lot" class="px-4 py-2.5 rounded-xl text-xs font-black bg-emerald-600 hover:bg-emerald-700 text-white shadow-sm flex items-center space-x-1.5 transition-all active:scale-95 cursor-pointer">
+                <i data-lucide="printer" class="w-4 h-4"></i>
+                <span>Salva e Stampa Nuova Etichetta</span>
+              </button>
+            </div>
+          </form>
+        </div>
+
+        <!-- Elenco Prodotti in Scadenza -->
+        <div id="expiring-modal-list" class="space-y-2.5">
+          <!-- Popolato dinamicamente da renderExpiringLabelsModalList() -->
+        </div>
+      </div>
+
+      <div class="p-3.5 bg-slate-50 border-t border-slate-200 flex items-center justify-between gap-2 flex-shrink-0">
+        <span class="text-[11px] text-slate-500">Il rinnovo crea un nuovo lotto, spegne l'avviso precedente e stampa subito la nuova etichetta.</span>
+        <button type="button" onclick="closeExpiringLabelsModal()" class="px-4 py-2 text-xs font-bold rounded-xl bg-slate-200 hover:bg-slate-300 text-slate-800 cursor-pointer">
+          Chiudi
+        </button>
+      </div>
+    </div>
+  </div>
+
   <!-- ELEMENTO DEDICATO ALLA STAMPA TERMICA DIRETTA ETICHETTE (SINGOLE O MULTI-PEZZO) -->
   <div id="printable-label-wrapper" class="hidden">
     <!-- Popolato dinamicamente da printLabelsBatch() prima di window.print() -->
@@ -3969,6 +4054,6 @@
 
   <!-- Scripts (con parametro versione per forzare il refresh della cache browser) -->
   <script src="/static/js/clabel_printer.js?v=20261205_food_label_2x_v6"></script>
-  <script src="/static/js/app.js?v=20261208_autoselect_new_product_v41"></script>
+  <script src="/static/js/app.js?v=20261208_expiring_popup_renew_v42"></script>
 </body>
 </html>

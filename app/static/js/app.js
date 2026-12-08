@@ -1819,7 +1819,7 @@ function executeTestPrint() {
 }
 
 function _getExpiryUrgencyBadgeHtml(lot) {
-  if (!lot || lot.stato_scadenza === 'CONSUMATO' || !lot.data_scadenza) return '';
+  if (!lot || lot.stato_scadenza === 'CONSUMATO' || lot.stato_scadenza === 'RINNOVATO' || !lot.data_scadenza) return '';
   const norm = String(lot.data_scadenza).trim().replace(' ', 'T');
   const expDt = new Date(norm);
   if (isNaN(expDt.getTime())) return '';
@@ -1929,11 +1929,15 @@ async function loadHaccpLabelsHistory() {
                 <span class="inline-flex items-center text-[10px] font-bold px-1.5 py-0.5 rounded bg-slate-100 text-slate-500 border border-slate-200">
                   ✅ Consumato
                 </span>
+              ` : (lot.stato_scadenza === 'RINNOVATO' ? `
+                <span class="inline-flex items-center text-[10px] font-bold px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700 border border-indigo-200">
+                  🔄 Rinnovato
+                </span>
               ` : `
                 <span class="inline-flex items-center text-[10px] font-bold px-1.5 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-200">
                   🔔 Avviso Attivo
                 </span>
-              `) : ''}
+              `)) : ''}
             </div>
           ` : ''}
         </td>
@@ -2169,64 +2173,238 @@ async function handleSaveHaccpProductSubmit(event) {
 }
 
 // ----------------------------------------------------
-// BANNER LAMPEGGIANTE SCADENZE ETICHETTE HACCP
+// BANNER LAMPEGGIANTE COMPATTO + POPUP SCADENZE ETICHETTE & RINNOVO
 // ----------------------------------------------------
+let cachedExpiringLabels = [];
+
 async function loadLabelsExpiringAlert() {
   const container = document.getElementById('labels-expiring-alert-banner');
   if (!container) return;
 
+  if (!activeVenueId || !userHasAnyPermission(['haccp.labels.view', 'haccp.labels.create'])) {
+    cachedExpiringLabels = [];
+    container.classList.add('hidden');
+    container.innerHTML = '';
+    return;
+  }
+
   try {
     const res = await authFetch(`/api/haccp/labels/expiring?sede_id=${activeVenueId}`);
     if (!res.ok) {
+      cachedExpiringLabels = [];
       container.classList.add('hidden');
       return;
     }
     const data = await res.json();
     const expiring = data.expiring || [];
+    cachedExpiringLabels = expiring;
+
+    const modalEl = document.getElementById('modal-expiring-labels');
+    const isModalOpen = modalEl && !modalEl.classList.contains('hidden');
 
     if (expiring.length === 0) {
       container.classList.add('hidden');
       container.innerHTML = '';
+      if (isModalOpen) {
+        closeExpiringLabelsModal();
+      }
       return;
     }
 
     container.classList.remove('hidden');
+    const qtyText = expiring.length === 1
+      ? '1 PRODOTTO IN SCADENZA O SCADUTO'
+      : `${expiring.length} PRODOTTI IN SCADENZA O SCADUTI`;
+
     container.innerHTML = `
-      <div class="banner-blinking-haccp p-4 sm:p-5 rounded-2xl border-2 border-red-500 bg-red-900 text-white shadow-2xl flex flex-col md:flex-row items-center justify-between gap-4">
-        <div class="flex items-start sm:items-center space-x-3 w-full">
-          <div class="flex-shrink-0 w-12 h-12 rounded-xl bg-red-950/80 border border-red-400/50 flex items-center justify-center text-2xl shadow-inner animate-bounce">
+      <div onclick="openExpiringLabelsModal()" role="button" tabindex="0"
+        class="banner-blinking-haccp p-3.5 sm:p-4 rounded-2xl border-2 border-red-500 bg-red-900 hover:bg-red-800 text-white shadow-xl flex items-center justify-between gap-3 cursor-pointer transition-all active:scale-[0.99]">
+        <div class="flex items-center space-x-3 min-w-0">
+          <div class="flex-shrink-0 w-10 h-10 rounded-xl bg-red-950/80 border border-red-400/50 flex items-center justify-center text-xl shadow-inner animate-bounce">
             ⚠️
           </div>
-          <div class="flex-1 min-w-0">
-            <div class="flex items-center space-x-2 flex-wrap">
+          <div class="min-w-0">
+            <div class="flex items-center space-x-2 flex-wrap gap-y-1">
               <span class="px-2.5 py-0.5 rounded-full text-xs font-black tracking-wider uppercase bg-white text-red-700 shadow-sm">
-                ${expiring.length === 1 ? '1 PRODOTTO IN SCADENZA OGGI' : `${expiring.length} PRODOTTI IN SCADENZA OGGI`}
+                ${qtyText}
               </span>
-              <span class="text-xs text-red-200 font-bold uppercase tracking-wider">Avviso HACCP Scadenze</span>
+              <span class="text-xs text-red-200 font-bold uppercase tracking-wider hidden sm:inline">Avviso HACCP Etichette</span>
             </div>
-            <div class="mt-2 space-y-2">
-              ${expiring.map(item => `
-                <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 p-2.5 rounded-xl bg-black/25 border border-red-400/30">
-                  <div class="flex items-center space-x-2 flex-wrap">
-                    <span class="font-black text-amber-300 font-mono text-sm">[${escapeHtml(item.lotto_interno)}]</span>
-                    <strong class="text-white text-base font-extrabold">${escapeHtml(item.prodotto)}</strong>
-                    <span class="text-xs bg-red-950 text-red-200 px-2 py-0.5 rounded border border-red-500/50 font-bold">${escapeHtml(item.stato_txt)}</span>
-                    <span class="text-xs text-red-200 font-medium">(${item.numero_pezzi} pz • Prep: ${escapeHtml(item.preparato_da)})</span>
-                  </div>
-                  <button onclick="handleConsumeLot(${item.lotto_id})" class="px-3.5 py-1.5 rounded-lg text-xs font-bold bg-emerald-600 hover:bg-emerald-500 active:bg-emerald-700 text-white shadow-md transition-all cursor-pointer flex items-center space-x-1 whitespace-nowrap self-end sm:self-auto active:scale-95">
-                    <span>✅ Segna come Consumato</span>
-                  </button>
-                </div>
-              `).join('')}
-            </div>
+            <p class="text-xs text-red-100 mt-1">
+              Tocca questo banner per aprire l'elenco dei prodotti in scadenza, segnarli consumati o rinnovare e stampare la nuova etichetta.
+            </p>
           </div>
+        </div>
+        <div class="flex-shrink-0 px-3.5 py-2 rounded-xl bg-white text-red-800 font-black text-xs shadow-sm flex items-center space-x-1.5 whitespace-nowrap">
+          <span>Gestisci (${expiring.length})</span>
+          <i data-lucide="chevron-right" class="w-4 h-4"></i>
         </div>
       </div>
     `;
+
+    if (isModalOpen) {
+      renderExpiringLabelsModalList();
+    }
     lucide.createIcons();
   } catch (err) {
     console.error('Errore caricamento banner scadenze etichette:', err);
     container.classList.add('hidden');
+  }
+}
+
+function openExpiringLabelsModal() {
+  cancelRenewLotPanel();
+  renderExpiringLabelsModalList();
+  openModal('modal-expiring-labels');
+  if (typeof lucide !== 'undefined' && lucide.createIcons) lucide.createIcons();
+}
+
+function closeExpiringLabelsModal() {
+  cancelRenewLotPanel();
+  closeModal('modal-expiring-labels');
+}
+
+function renderExpiringLabelsModalList() {
+  const listEl = document.getElementById('expiring-modal-list');
+  const badgeEl = document.getElementById('expiring-modal-count-badge');
+  if (badgeEl) badgeEl.textContent = String(cachedExpiringLabels.length);
+  if (!listEl) return;
+
+  if (!cachedExpiringLabels || cachedExpiringLabels.length === 0) {
+    listEl.innerHTML = `<div class="p-8 text-center text-slate-400 text-xs">Nessun prodotto in scadenza al momento.</div>`;
+    return;
+  }
+
+  const canModify = userHasPermission('haccp.labels.create');
+
+  listEl.innerHTML = cachedExpiringLabels.map(item => {
+    const durata = parseInt(item.durata_ore) || 48;
+    const isDanger = item.urgenza === 'danger';
+    const badgeClass = isDanger
+      ? 'bg-rose-100 text-rose-800 border border-rose-300'
+      : 'bg-amber-100 text-amber-900 border border-amber-300';
+
+    return `
+      <div class="p-3.5 rounded-xl border ${isDanger ? 'border-rose-200 bg-rose-50/40' : 'border-amber-200 bg-amber-50/40'} flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div class="min-w-0 space-y-1">
+          <div class="flex items-center flex-wrap gap-1.5">
+            <span class="px-2 py-0.5 rounded bg-slate-900 text-[#F5C542] font-mono font-black text-[11px]">${escapeHtml(item.lotto_interno)}</span>
+            <strong class="text-sm font-black text-slate-900">${escapeHtml(item.prodotto)}</strong>
+          </div>
+          <div class="flex items-center flex-wrap gap-1.5 text-[11px]">
+            <span class="px-2 py-0.5 rounded font-bold ${badgeClass}">${escapeHtml(item.stato_txt)}</span>
+            <span class="text-slate-500 font-medium">Durata: <strong class="text-slate-700">${durata} ore</strong></span>
+            <span class="text-slate-500">• ${item.numero_pezzi} ${item.numero_pezzi === 1 ? 'pz' : 'pz'}</span>
+            ${item.lotto_originale ? `<span class="text-slate-500 font-mono">• Orig: ${escapeHtml(item.lotto_originale)}</span>` : ''}
+          </div>
+        </div>
+        ${canModify ? `
+          <div class="flex items-center gap-2 flex-shrink-0 self-end sm:self-center">
+            <button type="button" onclick="handleConsumeLot(${item.lotto_id})"
+              class="px-3 py-2 rounded-xl text-xs font-bold bg-emerald-600 hover:bg-emerald-700 text-white shadow-xs transition-all cursor-pointer flex items-center space-x-1 whitespace-nowrap active:scale-95">
+              <span>✅ Prodotto Consumato</span>
+            </button>
+            <button type="button" onclick="openRenewLotPanel(${item.lotto_id})"
+              class="px-3 py-2 rounded-xl text-xs font-black btn-brand-gold shadow-xs transition-all cursor-pointer flex items-center space-x-1 whitespace-nowrap active:scale-95"
+              title="Rinnova l'etichetta spostando la scadenza in avanti di +${durata} ore">
+              <i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i>
+              <span>Rinnova</span>
+            </button>
+          </div>
+        ` : ''}
+      </div>
+    `;
+  }).join('');
+
+  if (typeof lucide !== 'undefined' && lucide.createIcons) lucide.createIcons();
+}
+
+function openRenewLotPanel(lotId) {
+  const lot = cachedExpiringLabels.find(x => Number(x.lotto_id) === Number(lotId));
+  if (!lot) return;
+
+  const panel = document.getElementById('expiring-renew-panel');
+  if (!panel) return;
+
+  const durataOre = Math.max(1, parseInt(lot.durata_ore) || 48);
+  const now = new Date();
+  let origExp = null;
+  if (lot.data_scadenza) {
+    const parsed = new Date(String(lot.data_scadenza).trim().replace(' ', 'T'));
+    if (!isNaN(parsed.getTime())) origExp = parsed;
+  }
+
+  // Sposta la scadenza in avanti delle stesse ore impostate sulla prima etichetta
+  // (se la scadenza originale è ancora futura parte da quella, altrimenti da ora così la nuova etichetta è valida)
+  const baseDate = (origExp && origExp > now) ? origExp : now;
+  const newExpDate = new Date(baseDate.getTime() + durataOre * 3600 * 1000);
+
+  document.getElementById('renew-lot-id').value = String(lot.lotto_id);
+  document.getElementById('renew-panel-product-title').textContent = `${lot.prodotto} (da ${lot.lotto_interno})`;
+  document.getElementById('renew-panel-subtitle').textContent = `Durata originale: ${durataOre} ore • Nuova scadenza calcolata automaticamente (+${durataOre} ore). Clicca Salva per rinnovare e stampare.`;
+  document.getElementById('renew-dt-prep').value = formatForDatetimeLocal(now);
+  document.getElementById('renew-dt-exp').value = formatForDatetimeLocal(newExpDate);
+  document.getElementById('renew-num-pezzi').value = String(Math.max(1, parseInt(lot.numero_pezzi) || 1));
+  document.getElementById('renew-operatore').value = (currentUser && (currentUser.full_name || currentUser.username)) || lot.preparato_da || '';
+
+  panel.classList.remove('hidden');
+  panel.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  if (typeof lucide !== 'undefined' && lucide.createIcons) lucide.createIcons();
+}
+
+function cancelRenewLotPanel() {
+  const panel = document.getElementById('expiring-renew-panel');
+  if (panel) panel.classList.add('hidden');
+}
+
+async function submitRenewLotForm(event) {
+  event.preventDefault();
+  const lotId = parseInt(document.getElementById('renew-lot-id').value);
+  if (!lotId) return;
+
+  const btn = document.getElementById('btn-confirm-renew-lot');
+  if (btn) btn.disabled = true;
+
+  const payload = {
+    data_preparazione: document.getElementById('renew-dt-prep').value,
+    data_scadenza: document.getElementById('renew-dt-exp').value,
+    preparato_da: document.getElementById('renew-operatore').value.trim(),
+    numero_pezzi: Math.max(1, parseInt(document.getElementById('renew-num-pezzi').value) || 1)
+  };
+
+  try {
+    const res = await authFetch(`/api/haccp/labels/lots/${lotId}/renew`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      throw new Error(data.detail || 'Impossibile rinnovare l\'etichetta.');
+    }
+
+    cancelRenewLotPanel();
+    showToast(data.message || 'Etichetta rinnovata! Stampa in corso...', 'success');
+
+    // Stampa subito la nuova etichetta appena salvata
+    if (data.labels && data.labels.length > 0 && userHasPermission('haccp.labels.print')) {
+      try {
+        await printLabelsBatch(data.labels);
+      } catch (printErr) {
+        console.error('Errore stampa etichetta rinnovata:', printErr);
+      }
+    }
+
+    await loadLabelsExpiringAlert();
+    await loadHaccpLabelsHistory();
+    if (typeof loadHaccpAlerts === 'function') {
+      await loadHaccpAlerts();
+    }
+  } catch (err) {
+    console.error('Errore rinnovo etichetta:', err);
+    showToast(err.message || 'Errore durante il rinnovo dell\'etichetta.', 'error');
+  } finally {
+    if (btn) btn.disabled = false;
   }
 }
 
@@ -4158,6 +4336,10 @@ async function loadHaccpAlerts() {
   }
 
   try {
+    // Aggiorna anche l'unico banner lampeggiante compatto delle scadenze etichette
+    if (typeof loadLabelsExpiringAlert === 'function') {
+      loadLabelsExpiringAlert();
+    }
     const res = await authFetch(`/api/haccp/alerts?sede_id=${activeVenueId}`);
     if (!res.ok) return;
     const data = await res.json();
