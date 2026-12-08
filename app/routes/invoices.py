@@ -488,6 +488,98 @@ def get_supplier_products(
         "excluded_lines": excluded_lines,
     }
 
+
+@router.delete("/suppliers")
+def delete_supplier_invoices(
+    supplier_key: str = Query(...),
+    sede_id: Optional[int] = None,
+    user: dict = Depends(get_current_user)
+):
+    """
+    Elimina un fornitore dalla lista cancellando tutte le sue fatture (o le sole righe del locale attivo
+    in caso di fatture miste) così non compare più nell'Elenco Fornitori.
+    """
+    if not (
+        user.get("is_admin")
+        or user_has_permission(user, sede_id, "fatture.import")
+        or user_has_permission(user, sede_id, "fatture.assign")
+    ):
+        raise HTTPException(status_code=403, detail="Permesso non accordato per eliminare fornitori.")
+
+    conn = get_db()
+    cursor = conn.cursor()
+    cursor.execute("SELECT id, sede_id, cedente_denominazione, cedente_piva FROM documenti")
+    all_docs = cursor.fetchall()
+
+    matched_docs = []
+    supplier_name = ""
+    for d in all_docs:
+        den = (d["cedente_denominazione"] or "Fornitore non specificato").strip()
+        piva = (d["cedente_piva"] or "").strip()
+        if normalize_supplier_key(den, piva) == supplier_key:
+            matched_docs.append(d)
+            if len(den) > len(supplier_name):
+                supplier_name = den
+
+    if not matched_docs:
+        conn.close()
+        raise HTTPException(status_code=404, detail="Fornitore non trovato.")
+
+    deleted_invoices = 0
+    deleted_lines = 0
+
+    for d in matched_docs:
+        doc_id = d["id"]
+        if sede_id is None:
+            cursor.execute("DELETE FROM documenti WHERE id = ?", (doc_id,))
+            deleted_invoices += cursor.rowcount
+            continue
+
+        # Verifica se la fattura ha righe appartenenti ad un'altra sede
+        cursor.execute(
+            "SELECT COUNT(*) FROM righe_fattura WHERE documento_id = ? AND sede_id IS NOT NULL AND sede_id != ?",
+            (doc_id, sede_id),
+        )
+        other_venue_lines = cursor.fetchone()[0]
+
+        cursor.execute(
+            "SELECT COUNT(*) FROM righe_fattura WHERE documento_id = ? AND (sede_id = ? OR sede_id IS NULL)",
+            (doc_id, sede_id),
+        )
+        this_venue_lines = cursor.fetchone()[0]
+
+        belongs_to_this_venue = (d["sede_id"] == sede_id) or (d["sede_id"] is None) or (this_venue_lines > 0)
+        if not belongs_to_this_venue:
+            continue
+
+        if other_venue_lines == 0:
+            cursor.execute("DELETE FROM documenti WHERE id = ?", (doc_id,))
+            deleted_invoices += cursor.rowcount
+        else:
+            cursor.execute(
+                "DELETE FROM righe_fattura WHERE documento_id = ? AND (sede_id = ? OR sede_id IS NULL)",
+                (doc_id, sede_id),
+            )
+            deleted_lines += cursor.rowcount
+            cursor.execute("SELECT COUNT(*) FROM righe_fattura WHERE documento_id = ?", (doc_id,))
+            if cursor.fetchone()[0] == 0:
+                cursor.execute("DELETE FROM documenti WHERE id = ?", (doc_id,))
+                deleted_invoices += cursor.rowcount
+
+    conn.commit()
+    conn.close()
+
+    if deleted_invoices == 0 and deleted_lines == 0:
+        raise HTTPException(status_code=404, detail="Nessuna fattura del fornitore trovata per questo locale.")
+
+    return {
+        "success": True,
+        "supplier_key": supplier_key,
+        "deleted_invoices": deleted_invoices,
+        "deleted_lines": deleted_lines,
+        "message": f"Fornitore '{supplier_name}' eliminato ({deleted_invoices} {'fattura rimossa' if deleted_invoices == 1 else 'fatture rimosse'})."
+    }
+
 @router.get("")
 def list_invoices(
     sede_id: Optional[int] = None,

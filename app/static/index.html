@@ -543,6 +543,10 @@
               <button type="button" id="btn-toggle-excluded-lines" onclick="toggleSupplierExcludedLines()" class="px-2.5 py-1 rounded-lg bg-slate-50 hover:bg-slate-100 text-slate-600 border border-slate-200 font-semibold cursor-pointer hidden">
                 Righe escluse (0)
               </button>
+              <button type="button" id="btn-delete-current-supplier" onclick="deleteCurrentSupplier()" class="px-2.5 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 font-bold inline-flex items-center space-x-1 transition-colors cursor-pointer hidden" title="Elimina fornitore e tutte le sue fatture">
+                <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+                <span>Elimina fornitore</span>
+              </button>
             </div>
           </div>
 
@@ -3965,6 +3969,6 @@
 
   <!-- Scripts (con parametro versione per forzare il refresh della cache browser) -->
   <script src="/static/js/clabel_printer.js?v=20261205_food_label_2x_v6"></script>
-  <script src="/static/js/app.js?v=20261208_min_price_period_v38"></script>
+  <script src="/static/js/app.js?v=20261208_delete_supplier_v39"></script>
 </body>
 </html>

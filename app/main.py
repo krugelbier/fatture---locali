@@ -61,15 +61,32 @@ async def schedule_daily_backup():
             print(f"[Backup Automatico] Errore durante il backup pianificato: {e}")
             await asyncio.sleep(3600)
 
+DEMO_INVOICE_FILENAMES = (
+    "Fattura_01_Partesa_Krugel_Birre.xml",
+    "Fattura_02_Hausbrandt_Incontro_Caffe.xml",
+    "Fattura_03_Beverage_Mista_Entrambe_Sedi.xml",
+    "Fattura_04_Dac_Food_Krugel.xml",
+    "NotaCredito_05_Partesa_Reso_Fusti.xml",
+    "Fattura_06_Metro_Da_Assegnare.xml",
+    "Fattura_07_Partesa_Krugel_Prezzi_Precedenti.xml",
+)
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     init_db()
     try:
         conn = get_db()
         close_expired_non_admin_sessions(conn)
+        # Rimuove eventuali fatture demo/test generate da demo_service.py preservando tutte le fatture reali
+        placeholders = ",".join(["?"] * len(DEMO_INVOICE_FILENAMES))
+        cur = conn.cursor()
+        cur.execute(f"DELETE FROM documenti WHERE filename IN ({placeholders})", DEMO_INVOICE_FILENAMES)
+        if cur.rowcount > 0:
+            conn.commit()
+            print(f"[Fatture] Rimosse {cur.rowcount} fatture demo/test all'avvio.")
         conn.close()
     except Exception as e:
-        print(f"[Auth] Errore pulizia sessioni scadute all'avvio: {e}")
+        print(f"[Startup] Errore pulizia iniziale: {e}")
     backup_task = asyncio.create_task(schedule_daily_backup())
     yield
     backup_task.cancel()

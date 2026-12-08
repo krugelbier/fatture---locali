@@ -987,12 +987,15 @@ async function loadSuppliersList() {
       return;
     }
 
+    const canDeleteSupplier = currentUser && (currentUser.is_admin || userHasPermission('fatture.import') || userHasPermission('fatture.assign'));
+
     container.innerHTML = '';
     suppliers.forEach(sup => {
-      const card = document.createElement('button');
-      card.type = 'button';
+      const card = document.createElement('div');
+      card.setAttribute('role', 'button');
+      card.tabIndex = 0;
       card.onclick = () => openSupplierProducts(sup.supplier_key);
-      card.className = 'text-left bg-white p-4 rounded-2xl border-2 border-slate-200 hover:border-amber-400 hover:shadow-md transition-all cursor-pointer group flex flex-col justify-between active:scale-[0.99]';
+      card.className = 'text-left bg-white p-4 rounded-2xl border-2 border-slate-200 hover:border-amber-400 hover:shadow-md transition-all cursor-pointer group flex flex-col justify-between';
       card.innerHTML = `
         <div class="w-full">
           <div class="flex items-start justify-between gap-2">
@@ -1013,11 +1016,28 @@ async function loadSuppliersList() {
             </span>
           </div>
         </div>
-        <div class="mt-3 pt-2.5 border-t border-slate-100 w-full flex items-center justify-between text-[11px] text-slate-500">
-          <span>Ultima fattura: <strong class="font-mono text-slate-700">${sup.ultima_fattura_data ? formatDisplayDate(sup.ultima_fattura_data) : '--'}</strong></span>
-          <span class="font-bold text-amber-700 group-hover:underline">Apri prodotti →</span>
+        <div class="mt-3 pt-2.5 border-t border-slate-100 w-full flex items-center justify-between gap-2 text-[11px] text-slate-500">
+          <span class="truncate">Ultima: <strong class="font-mono text-slate-700">${sup.ultima_fattura_data ? formatDisplayDate(sup.ultima_fattura_data) : '--'}</strong></span>
+          <div class="flex items-center space-x-2 flex-shrink-0">
+            ${canDeleteSupplier ? `
+              <button type="button" class="btn-del-supplier px-2 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 font-bold inline-flex items-center space-x-1 transition-colors cursor-pointer" title="Elimina fornitore dalla lista">
+                <i data-lucide="trash-2" class="w-3 h-3"></i>
+                <span>Elimina</span>
+              </button>
+            ` : ''}
+            <span class="font-bold text-amber-700 group-hover:underline">Prodotti →</span>
+          </div>
         </div>
       `;
+      if (canDeleteSupplier) {
+        const delBtn = card.querySelector('.btn-del-supplier');
+        if (delBtn) {
+          delBtn.onclick = (e) => {
+            e.stopPropagation();
+            deleteSupplierFromList(sup.supplier_key, sup.denominazione, sup.num_fatture);
+          };
+        }
+      }
       container.appendChild(card);
     });
 
@@ -1026,6 +1046,47 @@ async function loadSuppliersList() {
     console.error('Errore caricamento elenco fornitori:', err);
     container.innerHTML = `<div class="col-span-full py-8 text-center text-rose-500 text-xs">Errore durante il caricamento dell'elenco fornitori.</div>`;
   }
+}
+
+let selectedSupplierMeta = null;
+
+async function deleteSupplierFromList(supplierKey, supplierName, numFatture = 0) {
+  const canDel = currentUser && (currentUser.is_admin || userHasPermission('fatture.import') || userHasPermission('fatture.assign'));
+  if (!canDel) {
+    showToast('Non hai il permesso di eliminare fornitori.', 'error');
+    return;
+  }
+
+  const fattTxt = numFatture > 0 ? ` (${numFatture} ${numFatture === 1 ? 'fattura' : 'fatture'})` : '';
+  if (!confirm(`Vuoi eliminare il fornitore "${supplierName}"${fattTxt} dalla lista?\n\nVerranno eliminate anche le relative fatture caricate per questo locale. L'operazione non è annullabile.`)) {
+    return;
+  }
+
+  try {
+    let url = `/api/invoices/suppliers?supplier_key=${encodeURIComponent(supplierKey)}`;
+    if (activeVenueId) url += `&sede_id=${activeVenueId}`;
+    const res = await authFetch(url, { method: 'DELETE' });
+    const d = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      throw new Error(d.detail || 'Impossibile eliminare il fornitore.');
+    }
+    showToast(d.message || `Fornitore "${supplierName}" eliminato.`, 'success');
+    if (selectedSupplierKey === supplierKey) {
+      backToSuppliersList();
+    } else {
+      loadSuppliersList();
+    }
+  } catch (err) {
+    console.error('Errore eliminazione fornitore:', err);
+    showToast(err.message || 'Errore durante l\'eliminazione del fornitore.', 'error');
+  }
+}
+
+function deleteCurrentSupplier() {
+  if (!selectedSupplierKey) return;
+  const name = selectedSupplierMeta?.denominazione || 'Fornitore';
+  const numFatt = selectedSupplierMeta?.num_fatture || 0;
+  deleteSupplierFromList(selectedSupplierKey, name, numFatt);
 }
 
 async function loadSelectedSupplierProducts() {
@@ -1053,6 +1114,7 @@ async function loadSelectedSupplierProducts() {
     const data = await res.json();
 
     const sup = data.supplier || {};
+    selectedSupplierMeta = sup;
     const products = data.products || [];
     const excluded = data.excluded_lines || [];
     cachedSupplierProducts = products;
@@ -1062,6 +1124,11 @@ async function loadSelectedSupplierProducts() {
     const prodBadge = document.getElementById('supplier-detail-products-badge');
     const invBadge = document.getElementById('supplier-detail-invoices-badge');
     const btnExcl = document.getElementById('btn-toggle-excluded-lines');
+    const btnDelCur = document.getElementById('btn-delete-current-supplier');
+    if (btnDelCur) {
+      const canDel = currentUser && (currentUser.is_admin || userHasPermission('fatture.import') || userHasPermission('fatture.assign'));
+      btnDelCur.classList.toggle('hidden', !canDel);
+    }
 
     if (nameEl) nameEl.textContent = sup.denominazione || 'Fornitore';
     if (metaEl) metaEl.textContent = `${sup.piva ? 'P.IVA ' + sup.piva + ' • ' : ''}Totale prodotti fatturati: ${formatCurrency(sup.totale_prodotti_netto || 0)}`;
