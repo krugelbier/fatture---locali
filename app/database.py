@@ -60,6 +60,14 @@ ALL_PERMISSIONS = [
     ("haccp.bar.temp.record", "HACCP Bar – Temperature Frigo Bar", "Registrare i controlli temperature bar"),
     ("haccp.bar.temp.bulk_record", "HACCP Bar – Temperature Frigo Bar", "Registrazione cumulativa rapida di tutti i frigoriferi bar"),
     ("haccp.bar.temp.manage", "HACCP Bar – Temperature Frigo Bar", "Gestire e configurare i frigoriferi bar"),
+    # HACCP Pizzeria - Etichette
+    ("haccp.pizzeria.labels.view", "HACCP Pizzeria – Etichette", "Consultare lo storico etichette pizzeria"),
+    ("haccp.pizzeria.labels.create", "HACCP Pizzeria – Etichette", "Creare etichette e lotti pizzeria"),
+    ("haccp.pizzeria.labels.print", "HACCP Pizzeria – Etichette", "Stampare e ristampare etichette pizzeria"),
+    # HACCP Pizzeria - Pulizia mobili
+    ("haccp.pizzeria.furniture.view", "HACCP Pizzeria – Pulizia mobili", "Consultare lo storico pulizia mobili pizzeria"),
+    ("haccp.pizzeria.furniture.record", "HACCP Pizzeria – Pulizia mobili", "Registrare la pulizia mobili pizzeria"),
+    ("haccp.pizzeria.furniture.manage", "HACCP Pizzeria – Pulizia mobili", "Configurare e aggiungere mobili pizzeria"),
 ]
 
 def get_db():
@@ -524,9 +532,23 @@ def init_db():
             cursor.execute("ALTER TABLE haccp_etichette ADD COLUMN avviso_scadenza INTEGER DEFAULT 0")
         if "stato_scadenza" not in cols_etichette:
             cursor.execute("ALTER TABLE haccp_etichette ADD COLUMN stato_scadenza TEXT DEFAULT 'ATTIVO'")
+        if "area" not in cols_etichette:
+            cursor.execute("ALTER TABLE haccp_etichette ADD COLUMN area TEXT NOT NULL DEFAULT 'cucina'")
+        cursor.execute("UPDATE haccp_etichette SET area = 'cucina' WHERE area IS NULL OR TRIM(area) = ''")
         conn.commit()
     except Exception as e:
         print(f"[Init DB] Nota migrazione etichette: {e}")
+
+    # Migrazione dinamica colonna area su haccp_prodotti_etichette (cucina vs pizzeria)
+    try:
+        cursor.execute("PRAGMA table_info(haccp_prodotti_etichette)")
+        cols_prod_et = [r["name"] for r in cursor.fetchall()]
+        if "area" not in cols_prod_et:
+            cursor.execute("ALTER TABLE haccp_prodotti_etichette ADD COLUMN area TEXT NOT NULL DEFAULT 'cucina'")
+        cursor.execute("UPDATE haccp_prodotti_etichette SET area = 'cucina' WHERE area IS NULL OR TRIM(area) = ''")
+        conn.commit()
+    except Exception as e:
+        print(f"[Init DB] Nota migrazione prodotti etichette: {e}")
 
     # Migrazioni dinamiche colonne haccp_lotti (protette da concorrenza multi-worker)
     try:
@@ -536,6 +558,9 @@ def init_db():
             cursor.execute("ALTER TABLE haccp_lotti ADD COLUMN avviso_scadenza INTEGER DEFAULT 0")
         if "stato_scadenza" not in cols_lotti:
             cursor.execute("ALTER TABLE haccp_lotti ADD COLUMN stato_scadenza TEXT DEFAULT 'ATTIVO'")
+        if "area" not in cols_lotti:
+            cursor.execute("ALTER TABLE haccp_lotti ADD COLUMN area TEXT NOT NULL DEFAULT 'cucina'")
+        cursor.execute("UPDATE haccp_lotti SET area = 'cucina' WHERE area IS NULL OR TRIM(area) = ''")
         conn.commit()
     except Exception as e:
         print(f"[Init DB] Nota migrazione lotti: {e}")

@@ -598,6 +598,7 @@ function navigateToChooseSection() {
   const hasHaccp = currentUser.is_admin || userHasAnyPermission([
     ...KITCHEN_HACCP_PERMS,
     ...BAR_HACCP_PERMS,
+    ...PIZZERIA_HACCP_PERMS,
     'haccp.temp.bulk_record',
     'haccp.bar.temp.bulk_record'
   ], activeVenueId);
@@ -719,14 +720,27 @@ const BAR_HACCP_PERMS = [
   'haccp.bar.temp.view', 'haccp.bar.temp.record', 'haccp.bar.temp.manage'
 ];
 
+const PIZZERIA_HACCP_PERMS = [
+  'haccp.pizzeria.labels.view', 'haccp.pizzeria.labels.create', 'haccp.pizzeria.labels.print',
+  'haccp.pizzeria.furniture.view', 'haccp.pizzeria.furniture.record', 'haccp.pizzeria.furniture.manage'
+];
+
+let activeLabelsArea = 'cucina'; // 'cucina' | 'pizzeria'
+
+function userHasLabelsPermission(action, area = activeLabelsArea) {
+  const perm = area === 'pizzeria' ? `haccp.pizzeria.labels.${action}` : `haccp.labels.${action}`;
+  return userHasPermission(perm);
+}
+
 const ALL_HACCP_TABS = [
   'labels', 'temp', 'oil', 'hood',
   'cleaning_walls', 'cleaning_windows', 'cleaning_warehouse', 'cleaning_pantry',
-  'pests', 'furniture', 'bar_cleaning', 'bar_furniture', 'bar_temp'
+  'pests', 'furniture', 'bar_cleaning', 'bar_furniture', 'bar_temp',
+  'pizzeria_furniture'
 ];
 
 /**
- * Gestione navigazione Macro-Hub (Cucina vs Bar) e Hub interni per HACCP
+ * Gestione navigazione Macro-Hub (Cucina, Bar, Pizzeria) e Hub interni per HACCP
  */
 function hideAllHaccpViews() {
   const macroHub = document.getElementById('haccp-macro-hub-view');
@@ -735,6 +749,8 @@ function hideAllHaccpViews() {
   if (cucinaHub) cucinaHub.classList.add('hidden');
   const barHub = document.getElementById('haccp-bar-hub-view');
   if (barHub) barHub.classList.add('hidden');
+  const pizzeriaHub = document.getElementById('haccp-pizzeria-hub-view');
+  if (pizzeriaHub) pizzeriaHub.classList.add('hidden');
 
   ALL_HACCP_TABS.forEach(t => {
     const view = document.getElementById(`haccp-subview-${t}`);
@@ -758,9 +774,11 @@ function backToHaccpMacroHub() {
 function updateHaccpMacroHubPermissions() {
   const canCucina = !currentUser || currentUser.is_admin || userHasAnyPermission([...KITCHEN_HACCP_PERMS, 'haccp.temp.bulk_record']);
   const canBar = !currentUser || currentUser.is_admin || userHasAnyPermission([...BAR_HACCP_PERMS, 'haccp.bar.temp.bulk_record']);
+  const canPizzeria = !currentUser || currentUser.is_admin || userHasAnyPermission(PIZZERIA_HACCP_PERMS);
 
   const cardCucina = document.getElementById('haccp-macro-card-cucina');
   const cardBar = document.getElementById('haccp-macro-card-bar');
+  const cardPizzeria = document.getElementById('haccp-macro-card-pizzeria');
   if (cardCucina) {
     if (canCucina) cardCucina.classList.remove('hidden');
     else cardCucina.classList.add('hidden');
@@ -769,11 +787,25 @@ function updateHaccpMacroHubPermissions() {
     if (canBar) cardBar.classList.remove('hidden');
     else cardBar.classList.add('hidden');
   }
+  if (cardPizzeria) {
+    if (canPizzeria) cardPizzeria.classList.remove('hidden');
+    else cardPizzeria.classList.add('hidden');
+  }
 }
 
 function openHaccpMacro(area) {
   if (area === 'bar') {
     backToHaccpBarHub();
+  } else if (area === 'pizzeria') {
+    backToHaccpPizzeriaHub();
+  } else {
+    backToHaccpHub();
+  }
+}
+
+function backFromLabelsView() {
+  if (activeLabelsArea === 'pizzeria') {
+    backToHaccpPizzeriaHub();
   } else {
     backToHaccpHub();
   }
@@ -809,6 +841,34 @@ function backToHaccpBarHub() {
   loadHaccpAlerts();
   window.scrollTo({ top: 0, behavior: 'smooth' });
   if (typeof lucide !== 'undefined' && lucide.createIcons) lucide.createIcons();
+}
+
+function backToHaccpPizzeriaHub() {
+  currentHaccpTab = null;
+  hideAllHaccpViews();
+
+  const pizzeriaHub = document.getElementById('haccp-pizzeria-hub-view');
+  if (pizzeriaHub) pizzeriaHub.classList.remove('hidden');
+
+  updateHaccpPizzeriaHubCardPermissions();
+  loadHaccpAlerts();
+  window.scrollTo({ top: 0, behavior: 'smooth' });
+  if (typeof lucide !== 'undefined' && lucide.createIcons) lucide.createIcons();
+}
+
+function updateHaccpPizzeriaHubCardPermissions() {
+  const permMap = {
+    'haccp-card-pizzeria_labels': ['haccp.pizzeria.labels.view', 'haccp.pizzeria.labels.create', 'haccp.pizzeria.labels.print'],
+    'haccp-card-pizzeria_furniture': ['haccp.pizzeria.furniture.view', 'haccp.pizzeria.furniture.record', 'haccp.pizzeria.furniture.manage'],
+  };
+  Object.keys(permMap).forEach(cardId => {
+    const el = document.getElementById(cardId);
+    if (el) {
+      const allowed = !currentUser || currentUser.is_admin || userHasAnyPermission(permMap[cardId]);
+      if (allowed) el.classList.remove('hidden');
+      else el.classList.add('hidden');
+    }
+  });
 }
 
 function updateHaccpHubCardPermissions() {
@@ -1360,6 +1420,36 @@ function switchInvoicesTab(tab) {
 
 // Switcher Tab Sezione HACCP
 function switchHaccpTab(tab) {
+  const isPizzeriaLabels = (tab === 'pizzeria_labels');
+  const effectiveViewTab = isPizzeriaLabels ? 'labels' : tab;
+  if (tab === 'labels' || isPizzeriaLabels) {
+    const prevArea = activeLabelsArea;
+    activeLabelsArea = isPizzeriaLabels ? 'pizzeria' : 'cucina';
+    // Aggiorna intestazione e tasto Indietro del subview Etichette
+    const backTextEl = document.getElementById('labels-back-btn-text');
+    const areaEl = document.getElementById('labels-breadcrumb-area');
+    const titleEl = document.getElementById('labels-breadcrumb-title');
+    if (backTextEl) {
+      backTextEl.textContent = isPizzeriaLabels ? '← Torna al Menù Pizzeria' : '← Torna al Menù Cucina';
+    }
+    if (areaEl) {
+      areaEl.textContent = isPizzeriaLabels ? 'HACCP PIZZERIA' : 'HACCP CUCINA';
+    }
+    if (titleEl) {
+      titleEl.textContent = isPizzeriaLabels ? '🏷️ Etichette Pizzeria & Lotti' : '🏷️ Etichette Alimenti & Lotti';
+      titleEl.className = isPizzeriaLabels ? 'text-sm font-extrabold text-rose-700' : 'text-sm font-extrabold text-emerald-800';
+    }
+    if (prevArea !== activeLabelsArea) {
+      cachedLastSavedLotLabels = [];
+      const resBox = document.getElementById('label-save-result-box');
+      if (resBox) resBox.classList.add('hidden');
+      const customInp = document.getElementById('label-custom-product');
+      if (customInp) customInp.value = '';
+      const lottoInp = document.getElementById('label-lotto-originale');
+      if (lottoInp) lottoInp.value = '';
+    }
+  }
+
   currentHaccpTab = tab;
   hideAllHaccpViews();
 
@@ -1367,11 +1457,11 @@ function switchHaccpTab(tab) {
     const view = document.getElementById(`haccp-subview-${t}`);
     const btn = document.getElementById(`tab-btn-haccp-${t}`);
     if (view) {
-      if (t === tab) view.classList.remove('hidden');
+      if (t === effectiveViewTab) view.classList.remove('hidden');
       else view.classList.add('hidden');
     }
     if (btn) {
-      if (t === tab) {
+      if (t === effectiveViewTab) {
         btn.className = 'haccp-tab-link py-3 px-2 sm:px-3 border-b-2 font-bold text-sm flex items-center space-x-2 border-emerald-600 text-emerald-700 flex-shrink-0';
       } else {
         btn.className = 'haccp-tab-link py-3 px-2 sm:px-3 border-b-2 font-semibold text-sm flex items-center space-x-2 border-transparent text-slate-500 hover:text-slate-800 flex-shrink-0';
@@ -1379,7 +1469,7 @@ function switchHaccpTab(tab) {
     }
   });
 
-  if (tab === 'labels') loadHaccpLabels();
+  if (tab === 'labels' || tab === 'pizzeria_labels') loadHaccpLabels();
   else if (tab === 'temp') loadHaccpTemperature('cucina');
   else if (tab === 'oil') loadHaccpOil();
   else if (tab === 'hood') loadHaccpHood();
@@ -1392,6 +1482,7 @@ function switchHaccpTab(tab) {
   else if (tab === 'bar_cleaning') loadHaccpBarCleaning();
   else if (tab === 'bar_furniture') loadHaccpFurniture('bar');
   else if (tab === 'bar_temp') loadHaccpTemperature('bar');
+  else if (tab === 'pizzeria_furniture') loadHaccpFurniture('pizzeria');
 
   updateAdminPdfButtonsVisibility();
   renderTabSpecificAlerts();
@@ -1415,8 +1506,8 @@ async function loadHaccpLabels(selectProductId = null) {
     // 0. Carica eventuale banner lampeggiante scadenze oggi
     loadLabelsExpiringAlert();
 
-    // 1. Carica lista prodotti con durate
-    const pRes = await authFetch(`/api/haccp/labels/products?sede_id=${activeVenueId}`);
+    // 1. Carica lista prodotti con durate per l'area attiva (cucina o pizzeria)
+    const pRes = await authFetch(`/api/haccp/labels/products?sede_id=${activeVenueId}&area=${encodeURIComponent(activeLabelsArea)}`);
     const pData = await pRes.json();
     cachedHaccpProducts = pData.products || [];
 
@@ -1565,7 +1656,7 @@ function updateLabelPreviewFromForm() {
 
 async function handleCreateLabelSubmit(event) {
   event.preventDefault();
-  if (!userHasPermission('haccp.labels.create')) {
+  if (!userHasLabelsPermission('create')) {
     showToast('Non hai il permesso di registrare nuove etichette.', 'error');
     return;
   }
@@ -1608,6 +1699,7 @@ async function handleCreateLabelSubmit(event) {
 
   const payload = {
     sede_id: activeVenueId,
+    area: activeLabelsArea,
     prodotto_id: prodId,
     prodotto_nome: prodName,
     preparato_da: preparatoDa,
@@ -1657,7 +1749,7 @@ async function handleCreateLabelSubmit(event) {
     }
 
     // Invia alla stampa un'etichetta per ciascun pezzo generato
-    if (userHasPermission('haccp.labels.print')) {
+    if (userHasLabelsPermission('print')) {
       try {
         await printLabelsBatch(cachedLastSavedLotLabels);
       } catch (printErr) {
@@ -1880,7 +1972,7 @@ async function loadHaccpLabelsHistory() {
     const sortBy = sortSelect ? sortSelect.value : 'recent';
     syncLabelsExpirySortUI();
 
-    let url = `/api/haccp/labels/history?sede_id=${activeVenueId}&sort_by=${encodeURIComponent(sortBy)}`;
+    let url = `/api/haccp/labels/history?sede_id=${activeVenueId}&area=${encodeURIComponent(activeLabelsArea)}&sort_by=${encodeURIComponent(sortBy)}`;
     if (sInput && sInput.value.trim()) url += `&search=${encodeURIComponent(sInput.value.trim())}`;
     if (dFromInput && dFromInput.value) url += `&data_from=${encodeURIComponent(dFromInput.value)}`;
     if (dToInput && dToInput.value) url += `&data_to=${encodeURIComponent(dToInput.value)}`;
@@ -1968,7 +2060,7 @@ async function loadHaccpLabelsHistory() {
                 <span>Pezzi...</span>
               </button>
             `}
-            ${userHasPermission('haccp.labels.create') ? `
+            ${userHasLabelsPermission('create') ? `
               <button onclick="handleDeleteHistoryLabel(${lotId}, ${isLegacy})" class="px-2 py-1 rounded-lg text-xs font-bold text-red-700 bg-red-50 hover:bg-red-100 border border-red-200 flex items-center space-x-1 transition-all cursor-pointer" title="Elimina definitivamente dallo storico">
                 <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
                 <span>Elimina</span>
@@ -1987,7 +2079,7 @@ async function loadHaccpLabelsHistory() {
 }
 
 async function handleDeleteHistoryLabel(id, isLegacy = false) {
-  if (!userHasPermission('haccp.labels.create')) {
+  if (!userHasLabelsPermission('create')) {
     showToast('Non hai il permesso di eliminare etichette dallo storico.', 'error');
     return;
   }
@@ -2089,7 +2181,7 @@ function executeReprintEntireLotFromModal() {
 }
 
 async function reprintEntireLot(lotId) {
-  if (!userHasPermission('haccp.labels.print')) {
+  if (!userHasLabelsPermission('print')) {
     showToast('Non hai il permesso di stampare etichette.', 'error');
     return;
   }
@@ -2106,7 +2198,7 @@ async function reprintEntireLot(lotId) {
 }
 
 async function reprintSinglePiece(labelId) {
-  if (!userHasPermission('haccp.labels.print')) {
+  if (!userHasLabelsPermission('print')) {
     showToast('Non hai il permesso di stampare etichette.', 'error');
     return;
   }
@@ -2147,6 +2239,7 @@ async function handleSaveHaccpProductSubmit(event) {
 
   const payload = {
     sede_id: activeVenueId,
+    area: activeLabelsArea,
     nome_prodotto: nome,
     durata_ore: parseInt(document.getElementById('hprod-hours').value) || 48,
     categoria: categoria
@@ -2181,7 +2274,10 @@ async function loadLabelsExpiringAlert() {
   const container = document.getElementById('labels-expiring-alert-banner');
   if (!container) return;
 
-  if (!activeVenueId || !userHasAnyPermission(['haccp.labels.view', 'haccp.labels.create'])) {
+  if (!activeVenueId || !userHasAnyPermission([
+    'haccp.labels.view', 'haccp.labels.create',
+    'haccp.pizzeria.labels.view', 'haccp.pizzeria.labels.create'
+  ])) {
     cachedExpiringLabels = [];
     container.classList.add('hidden');
     container.innerHTML = '';
@@ -2275,19 +2371,23 @@ function renderExpiringLabelsModalList() {
     return;
   }
 
-  const canModify = userHasPermission('haccp.labels.create');
-
   listEl.innerHTML = cachedExpiringLabels.map(item => {
+    const itemArea = item.area === 'pizzeria' ? 'pizzeria' : 'cucina';
+    const canModify = userHasLabelsPermission('create', itemArea);
     const durata = parseInt(item.durata_ore) || 48;
     const isDanger = item.urgenza === 'danger';
     const badgeClass = isDanger
       ? 'bg-rose-100 text-rose-800 border border-rose-300'
       : 'bg-amber-100 text-amber-900 border border-amber-300';
+    const areaChip = itemArea === 'pizzeria'
+      ? '<span class="px-1.5 py-0.5 rounded bg-rose-100 text-rose-800 border border-rose-200 font-bold text-[10px]">🍕 Pizzeria</span>'
+      : '<span class="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 border border-emerald-200 font-bold text-[10px]">🍳 Cucina</span>';
 
     return `
       <div class="p-3.5 rounded-xl border ${isDanger ? 'border-rose-200 bg-rose-50/40' : 'border-amber-200 bg-amber-50/40'} flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div class="min-w-0 space-y-1">
           <div class="flex items-center flex-wrap gap-1.5">
+            ${areaChip}
             <span class="px-2 py-0.5 rounded bg-slate-900 text-[#F5C542] font-mono font-black text-[11px]">${escapeHtml(item.lotto_interno)}</span>
             <strong class="text-sm font-black text-slate-900">${escapeHtml(item.prodotto)}</strong>
           </div>
@@ -2387,7 +2487,8 @@ async function submitRenewLotForm(event) {
     showToast(data.message || 'Etichetta rinnovata! Stampa in corso...', 'success');
 
     // Stampa subito la nuova etichetta appena salvata
-    if (data.labels && data.labels.length > 0 && userHasPermission('haccp.labels.print')) {
+    const renewedArea = data.area || activeLabelsArea;
+    if (data.labels && data.labels.length > 0 && userHasLabelsPermission('print', renewedArea)) {
       try {
         await printLabelsBatch(data.labels);
       } catch (printErr) {
@@ -4505,9 +4606,10 @@ async function loadHaccpAlerts() {
       `;
     }
 
-    // Aggiorna i badge delle due macro-card (Cucina vs Bar)
+    // Aggiorna i badge delle tre macro-card (Cucina, Bar, Pizzeria)
     const cucinaAlertsCount = currentHaccpAlerts.filter(a => (a.area || 'cucina') === 'cucina').length;
     const barAlertsCount = currentHaccpAlerts.filter(a => a.area === 'bar').length;
+    const pizzeriaAlertsCount = currentHaccpAlerts.filter(a => a.area === 'pizzeria').length;
     const badgeCucina = document.getElementById('macro-badge-cucina');
     if (badgeCucina) {
       if (cucinaAlertsCount > 0) {
@@ -4526,6 +4628,16 @@ async function loadHaccpAlerts() {
       } else {
         badgeBar.className = 'text-xs font-bold px-3 py-1.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200';
         badgeBar.textContent = '✅ In regola';
+      }
+    }
+    const badgePizzeria = document.getElementById('macro-badge-pizzeria');
+    if (badgePizzeria) {
+      if (pizzeriaAlertsCount > 0) {
+        badgePizzeria.className = 'text-xs font-black px-3 py-1.5 rounded-full bg-rose-100 text-rose-800 border border-rose-300 animate-pulse';
+        badgePizzeria.textContent = `⚠️ ${pizzeriaAlertsCount} ${pizzeriaAlertsCount === 1 ? 'avviso' : 'avvisi'}`;
+      } else {
+        badgePizzeria.className = 'text-xs font-bold px-3 py-1.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200';
+        badgePizzeria.textContent = '✅ In regola';
       }
     }
 
@@ -4570,6 +4682,10 @@ function handleAlertBannerClick(tabTarget, targetId) {
     setTimeout(() => {
       if (targetId) quickSelectFurnitureForClean(targetId, 'bar');
     }, 200);
+  } else if (tabTarget === 'pizzeria_furniture') {
+    setTimeout(() => {
+      if (targetId) quickSelectFurnitureForClean(targetId, 'pizzeria');
+    }, 200);
   } else if (tabTarget === 'bar_cleaning') {
     setTimeout(() => {
       if (targetId) quickSelectBarCleaningTask(targetId);
@@ -4578,7 +4694,7 @@ function handleAlertBannerClick(tabTarget, targetId) {
     setTimeout(() => {
       if (targetId) quickSelectFridgeForTemp(targetId, 'bar');
     }, 200);
-  } else if (tabTarget === 'labels') {
+  } else if (tabTarget === 'labels' || tabTarget === 'pizzeria_labels') {
     setTimeout(() => {
       loadLabelsExpiringAlert();
     }, 150);
@@ -4598,7 +4714,8 @@ function renderTabSpecificAlerts() {
     { tab: 'furniture', elId: 'tab-alert-furniture' },
     { tab: 'bar_cleaning', elId: 'tab-alert-bar_cleaning' },
     { tab: 'bar_furniture', elId: 'tab-alert-bar_furniture' },
-    { tab: 'bar_temp', elId: 'tab-alert-bar_temp' }
+    { tab: 'bar_temp', elId: 'tab-alert-bar_temp' },
+    { tab: 'pizzeria_furniture', elId: 'tab-alert-pizzeria_furniture' }
   ];
 
   tabsToCheck.forEach(item => {
@@ -4634,24 +4751,32 @@ function renderTabSpecificAlerts() {
  */
 const ADMIN_HACCP_SECTIONS = [
   // Area Cucina
-  { key: 'temp',               area: 'cucina', icon: '❄️', label: 'Temperature Frigoriferi (Cucina)' },
-  { key: 'oil',                area: 'cucina', icon: '🍟', label: 'Cambio Olio Friggitrici' },
-  { key: 'hood',               area: 'cucina', icon: '💨', label: 'Pulizia Cappa' },
-  { key: 'cleaning_walls',     area: 'cucina', icon: '🧱', label: 'Pulizia Muri' },
-  { key: 'cleaning_windows',   area: 'cucina', icon: '🪟', label: 'Pulizia Vetri' },
-  { key: 'cleaning_warehouse', area: 'cucina', icon: '📦', label: 'Pulizia Magazzino' },
-  { key: 'cleaning_pantry',    area: 'cucina', icon: '🥫', label: 'Pulizia Dispensa' },
-  { key: 'pests',              area: 'cucina', icon: '🐜', label: 'Monitoraggio Infestanti' },
-  { key: 'furniture',          area: 'cucina', icon: '🗄️', label: 'Pulizia Mobili (Cucina)' },
-  { key: 'labels',             area: 'cucina', icon: '🏷️', label: 'Etichette Alimenti / Lotti' },
+  { key: 'temp',               area: 'cucina',   icon: '❄️', label: 'Temperature Frigoriferi (Cucina)' },
+  { key: 'oil',                area: 'cucina',   icon: '🍟', label: 'Cambio Olio Friggitrici' },
+  { key: 'hood',               area: 'cucina',   icon: '💨', label: 'Pulizia Cappa' },
+  { key: 'cleaning_walls',     area: 'cucina',   icon: '🧱', label: 'Pulizia Muri' },
+  { key: 'cleaning_windows',   area: 'cucina',   icon: '🪟', label: 'Pulizia Vetri' },
+  { key: 'cleaning_warehouse', area: 'cucina',   icon: '📦', label: 'Pulizia Magazzino' },
+  { key: 'cleaning_pantry',    area: 'cucina',   icon: '🥫', label: 'Pulizia Dispensa' },
+  { key: 'pests',              area: 'cucina',   icon: '🐜', label: 'Monitoraggio Infestanti' },
+  { key: 'furniture',          area: 'cucina',   icon: '🗄️', label: 'Pulizia Mobili (Cucina)' },
+  { key: 'labels',             area: 'cucina',   icon: '🏷️', label: 'Etichette Alimenti / Lotti (Cucina)' },
   // Area Bar
-  { key: 'bar_temp',           area: 'bar',    icon: '❄️', label: 'Temperature Frigoriferi (Bar)' },
-  { key: 'bar_cleaning',       area: 'bar',    icon: '🧽', label: 'Pulizie del Bar' },
-  { key: 'bar_furniture',      area: 'bar',    icon: '🗄️', label: 'Pulizia Mobili (Bar)' },
+  { key: 'bar_temp',           area: 'bar',      icon: '❄️', label: 'Temperature Frigoriferi (Bar)' },
+  { key: 'bar_cleaning',       area: 'bar',      icon: '🧽', label: 'Pulizie del Bar' },
+  { key: 'bar_furniture',      area: 'bar',      icon: '🗄️', label: 'Pulizia Mobili (Bar)' },
+  // Area Pizzeria
+  { key: 'pizzeria_labels',    area: 'pizzeria', icon: '🏷️', label: 'Etichette / Lotti (Pizzeria)' },
+  { key: 'pizzeria_furniture', area: 'pizzeria', icon: '🗄️', label: 'Pulizia Mobili (Pizzeria)' },
 ];
 
 function _getCurrentlyVisibleHaccpSubview() {
+  const lblView = document.getElementById('haccp-subview-labels');
+  if (lblView && !lblView.classList.contains('hidden')) {
+    return activeLabelsArea === 'pizzeria' ? 'pizzeria_labels' : 'labels';
+  }
   for (const sec of ADMIN_HACCP_SECTIONS) {
+    if (sec.key === 'labels' || sec.key === 'pizzeria_labels') continue;
     const el = document.getElementById(`haccp-subview-${sec.key}`);
     if (el && !el.classList.contains('hidden')) {
       return sec.key;
@@ -4664,6 +4789,7 @@ function _renderAdminSectionCheckboxes(mode, checkedKeysSet) {
   const isClear = mode === 'clear';
   const cucinaBox = document.getElementById(isClear ? 'admin-clear-sections-cucina' : 'admin-reset-sections-cucina');
   const barBox = document.getElementById(isClear ? 'admin-clear-sections-bar' : 'admin-reset-sections-bar');
+  const pizzeriaBox = document.getElementById(isClear ? 'admin-clear-sections-pizzeria' : 'admin-reset-sections-pizzeria');
   const clsName = isClear ? 'chk-admin-clear-sec' : 'chk-admin-reset-sec';
   const accentRing = isClear ? 'text-rose-600 focus:ring-rose-500' : 'text-amber-600 focus:ring-amber-500';
   const hoverBorder = isClear ? 'hover:border-rose-300 hover:bg-rose-50/40' : 'hover:border-amber-300 hover:bg-amber-50/40';
@@ -4686,13 +4812,16 @@ function _renderAdminSectionCheckboxes(mode, checkedKeysSet) {
   if (barBox) {
     barBox.innerHTML = ADMIN_HACCP_SECTIONS.filter(s => s.area === 'bar').map(buildItem).join('');
   }
+  if (pizzeriaBox) {
+    pizzeriaBox.innerHTML = ADMIN_HACCP_SECTIONS.filter(s => s.area === 'pizzeria').map(buildItem).join('');
+  }
 }
 
 async function _reloadActiveHaccpSubviewAfterAdminAction() {
   await loadHaccpAlerts();
 
   const openKey = _getCurrentlyVisibleHaccpSubview() || currentHaccpTab;
-  if (openKey === 'labels' && typeof loadHaccpLabels === 'function') {
+  if ((openKey === 'labels' || openKey === 'pizzeria_labels') && typeof loadHaccpLabels === 'function') {
     await loadHaccpLabels();
   } else if (openKey === 'temp' && typeof loadHaccpTemperature === 'function') {
     await loadHaccpTemperature('cucina');
@@ -4716,6 +4845,8 @@ async function _reloadActiveHaccpSubviewAfterAdminAction() {
     await loadHaccpFurniture('cucina');
   } else if (openKey === 'bar_furniture' && typeof loadHaccpFurniture === 'function') {
     await loadHaccpFurniture('bar');
+  } else if (openKey === 'pizzeria_furniture' && typeof loadHaccpFurniture === 'function') {
+    await loadHaccpFurniture('pizzeria');
   } else if (openKey === 'bar_cleaning' && typeof loadHaccpBarCleaning === 'function') {
     await loadHaccpBarCleaning();
   }
@@ -4770,6 +4901,7 @@ function selectAdminResetPreset(preset) {
     else if (preset === 'none') chk.checked = false;
     else if (preset === 'cucina') chk.checked = chk.dataset.area === 'cucina';
     else if (preset === 'bar') chk.checked = chk.dataset.area === 'bar';
+    else if (preset === 'pizzeria') chk.checked = chk.dataset.area === 'pizzeria';
     else if (preset === 'current') chk.checked = (openSec && chk.value === openSec);
   });
   updateAdminResetSelectionUI();
@@ -4903,6 +5035,7 @@ function selectAdminClearPreset(preset) {
     else if (preset === 'none') chk.checked = false;
     else if (preset === 'cucina') chk.checked = chk.dataset.area === 'cucina';
     else if (preset === 'bar') chk.checked = chk.dataset.area === 'bar';
+    else if (preset === 'pizzeria') chk.checked = chk.dataset.area === 'pizzeria';
     else if (preset === 'current') chk.checked = (openSec && chk.value === openSec);
   });
   updateAdminClearSelectionUI();
@@ -4996,14 +5129,15 @@ async function executeAdminClearHistory() {
 // ==========================================
 // 8.5 HACCP: PULIZIA MOBILI E PIANI DI LAVORO (CUCINA & BAR, CADENZA 7 GIORNI & ETICHETTE)
 // ==========================================
-let cachedFurnitureByArea = { cucina: [], bar: [] };
-let cachedNextFurnitureCodeByArea = { cucina: 'M1', bar: 'MB1' };
+let cachedFurnitureByArea = { cucina: [], bar: [], pizzeria: [] };
+let cachedNextFurnitureCodeByArea = { cucina: 'M1', bar: 'MB1', pizzeria: 'MP1' };
 
 function _furnitureAreaCfg(area) {
-  const norm = area === 'bar' ? 'bar' : 'cucina';
+  const norm = area === 'bar' ? 'bar' : (area === 'pizzeria' ? 'pizzeria' : 'cucina');
   if (norm === 'bar') {
     return {
       area: 'bar',
+      areaLabel: 'Bar',
       permPrefix: 'haccp.bar.furniture',
       btnAddId: 'btn-add-bar-furniture',
       recordCardId: 'card-record-bar-furniture',
@@ -5015,11 +5149,32 @@ function _furnitureAreaCfg(area) {
       filterId: 'bar-furniture-history-filter',
       historyTbodyId: 'bar-furniture-history-table-body',
       defaultPrefix: 'MB1',
+      codeExample: 'MB1, MB2...',
       labelAreaTag: 'HACCP BAR'
+    };
+  }
+  if (norm === 'pizzeria') {
+    return {
+      area: 'pizzeria',
+      areaLabel: 'Pizzeria',
+      permPrefix: 'haccp.pizzeria.furniture',
+      btnAddId: 'btn-add-pizzeria-furniture',
+      recordCardId: 'card-record-pizzeria-furniture',
+      opInputId: 'pizzeria-furniture-operatore',
+      dtInputId: 'pizzeria-furniture-datetime',
+      noteInputId: 'pizzeria-furniture-note',
+      cardsContainerId: 'pizzeria-furniture-cards-container',
+      selectId: 'pizzeria-furniture-select-mobile',
+      filterId: 'pizzeria-furniture-history-filter',
+      historyTbodyId: 'pizzeria-furniture-history-table-body',
+      defaultPrefix: 'MP1',
+      codeExample: 'MP1, MP2...',
+      labelAreaTag: 'HACCP PIZZERIA'
     };
   }
   return {
     area: 'cucina',
+    areaLabel: 'Cucina',
     permPrefix: 'haccp.furniture',
     btnAddId: 'btn-add-furniture',
     recordCardId: 'card-record-furniture',
@@ -5031,6 +5186,7 @@ function _furnitureAreaCfg(area) {
     filterId: 'furniture-history-filter',
     historyTbodyId: 'furniture-history-table-body',
     defaultPrefix: 'M1',
+    codeExample: 'M1, M2...',
     labelAreaTag: 'HACCP CUCINA'
   };
 }
@@ -5075,7 +5231,7 @@ async function loadHaccpFurniture(area = 'cucina') {
       if (list.length === 0) {
         container.innerHTML = `
           <div class="col-span-full p-8 text-center bg-white rounded-2xl border border-dashed border-slate-300 text-slate-500">
-            <p class="font-bold text-sm">Nessun mobile configurato per questa area (${cfg.area === 'bar' ? 'Bar' : 'Cucina'}).</p>
+            <p class="font-bold text-sm">Nessun mobile configurato per questa area (${cfg.areaLabel}).</p>
             <p class="text-xs mt-1 text-slate-400">Clicca su "+ Aggiungi Nuovo Mobile" per censire il primo piano (es. ${cfg.defaultPrefix}).</p>
           </div>
         `;
@@ -5212,8 +5368,8 @@ function openNewFurnitureModal(area = 'cucina') {
 
   const titleEl = document.getElementById('modal-new-furniture-title');
   const subtitleEl = document.getElementById('modal-new-furniture-subtitle');
-  if (titleEl) titleEl.textContent = cfg.area === 'bar' ? 'Aggiungi Nuovo Mobile Bar' : 'Aggiungi Nuovo Mobile Cucina';
-  if (subtitleEl) subtitleEl.textContent = cfg.area === 'bar' ? 'Assegna codice progressivo (MB1, MB2...) e nome' : 'Assegna codice progressivo (M1, M2...) e nome';
+  if (titleEl) titleEl.textContent = `Aggiungi Nuovo Mobile ${cfg.areaLabel}`;
+  if (subtitleEl) subtitleEl.textContent = `Assegna codice progressivo (${cfg.codeExample}) e nome`;
 
   const codeInput = document.getElementById('furniture-new-code');
   const nameInput = document.getElementById('furniture-new-name');
@@ -6002,14 +6158,20 @@ function renderUsersTable() {
       <td class="py-2.5 px-3">${sediHtml}</td>
       <td class="py-2.5 px-3 text-center">${statusBadge}</td>
       <td class="py-2.5 px-3 text-right">
-        <div class="inline-flex space-x-1">
+        <div class="inline-flex items-center space-x-1">
           <button onclick="openEditUserForm(${u.id})" class="px-2 py-1 rounded text-xs font-semibold text-indigo-600 hover:bg-indigo-50 border border-indigo-200 cursor-pointer">
             Modifica
           </button>
           ${u.username !== 'admin' ? `
-            <button onclick="toggleUserActive(${u.id}, ${u.is_active})" class="px-2 py-1 rounded text-xs font-semibold cursor-pointer ${u.is_active ? 'text-rose-600 hover:bg-rose-50 border border-rose-200' : 'text-emerald-600 hover:bg-emerald-50 border border-emerald-200'}">
+            <button onclick="toggleUserActive(${u.id}, ${u.is_active})" class="px-2 py-1 rounded text-xs font-semibold cursor-pointer ${u.is_active ? 'text-amber-700 hover:bg-amber-50 border border-amber-200' : 'text-emerald-600 hover:bg-emerald-50 border border-emerald-200'}">
               ${u.is_active ? 'Disattiva' : 'Attiva'}
             </button>
+            ${(!currentUser || Number(u.id) !== Number(currentUser.id)) ? `
+              <button onclick="deleteUserAccount(${u.id}, '${escapeHtml(u.username).replace(/'/g, "\\'")}')" class="px-2 py-1 rounded text-xs font-bold text-rose-700 bg-rose-50 hover:bg-rose-100 border border-rose-300 cursor-pointer inline-flex items-center space-x-1" title="Elimina definitivamente questo account">
+                <i data-lucide="trash-2" class="w-3 h-3"></i>
+                <span>Elimina</span>
+              </button>
+            ` : ''}
           ` : ''}
         </div>
       </td>
@@ -6155,9 +6317,13 @@ function renderPermissionsMatrix(assignedMap = {}) {
         `;
       });
 
-      const isBarSec = (cat.section || '').toLowerCase().includes('haccp bar');
-      const isCucinaSec = (cat.section || '').toLowerCase().includes('haccp cucina');
-      const secHeaderColor = isBarSec ? 'text-amber-700' : (isCucinaSec ? 'text-emerald-700' : 'text-slate-500');
+      const secLower = (cat.section || '').toLowerCase();
+      const isBarSec = secLower.includes('haccp bar');
+      const isCucinaSec = secLower.includes('haccp cucina');
+      const isPizzeriaSec = secLower.includes('haccp pizzeria');
+      const secHeaderColor = isBarSec
+        ? 'text-amber-700'
+        : (isPizzeriaSec ? 'text-rose-700' : (isCucinaSec ? 'text-emerald-700' : 'text-slate-500'));
 
       sectionsHtml += `
         <div class="border-t border-slate-100 pt-2">
@@ -6175,6 +6341,7 @@ function renderPermissionsMatrix(assignedMap = {}) {
         <div class="flex flex-wrap items-center gap-1.5">
           <button type="button" onclick="selectPresetPermsForVenue(${s.id}, 'cucina')" class="text-[10px] px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 hover:bg-emerald-100 border border-emerald-200 font-bold cursor-pointer">Solo Cucina</button>
           <button type="button" onclick="selectPresetPermsForVenue(${s.id}, 'bar')" class="text-[10px] px-1.5 py-0.5 rounded bg-amber-50 text-amber-800 hover:bg-amber-100 border border-amber-200 font-bold cursor-pointer">Solo Bar</button>
+          <button type="button" onclick="selectPresetPermsForVenue(${s.id}, 'pizzeria')" class="text-[10px] px-1.5 py-0.5 rounded bg-rose-50 text-rose-700 hover:bg-rose-100 border border-rose-200 font-bold cursor-pointer">Solo Pizzeria</button>
           <button type="button" onclick="selectAllPermsForVenue(${s.id}, true)" class="text-[10px] text-indigo-600 hover:underline font-semibold cursor-pointer">Tutti</button>
           <span class="text-slate-300">&bull;</span>
           <button type="button" onclick="selectAllPermsForVenue(${s.id}, false)" class="text-[10px] text-slate-500 hover:underline cursor-pointer">Nessuno</button>
@@ -6215,7 +6382,9 @@ function selectAllPermsForVenue(sedeId, checkState) {
 }
 
 function selectPresetPermsForVenue(sedeId, preset) {
-  const targetList = preset === 'bar' ? BAR_HACCP_PERMS : KITCHEN_HACCP_PERMS;
+  const targetList = preset === 'bar'
+    ? BAR_HACCP_PERMS
+    : (preset === 'pizzeria' ? PIZZERIA_HACCP_PERMS : KITCHEN_HACCP_PERMS);
   const checkboxes = document.querySelectorAll(`input[data-sede="${sedeId}"]`);
   checkboxes.forEach(cb => {
     cb.checked = targetList.includes(cb.dataset.perm);
@@ -6301,6 +6470,38 @@ async function toggleUserActive(userId, currentActive) {
     renderUsersTable();
   } catch (err) {
     console.error(err);
+  }
+}
+
+async function deleteUserAccount(userId, username) {
+  if (!confirm(`ATTENZIONE: vuoi eliminare DEFINITIVAMENTE l'account "${username}"?\n\nVerranno revocate immediatamente tutte le sessioni attive e rimossi l'account e tutti i suoi permessi. L'operazione non può essere annullata.`)) {
+    return;
+  }
+
+  try {
+    const res = await authFetch(`/api/users/${userId}`, {
+      method: 'DELETE'
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      throw new Error(data.detail || 'Impossibile eliminare l\'account.');
+    }
+
+    // Se l'editor era aperto su questo utente, chiudilo
+    const editIdEl = document.getElementById('edit-user-id');
+    if (editIdEl && Number(editIdEl.value) === Number(userId)) {
+      closeUserEditor();
+    }
+
+    showToast(data.message || `Account "${username}" eliminato definitivamente.`, 'success');
+
+    const uRes = await authFetch('/api/users');
+    const uData = await uRes.json();
+    cachedUsers = uData.users || [];
+    renderUsersTable();
+  } catch (err) {
+    console.error('Errore eliminazione account:', err);
+    showToast(err.message || 'Errore durante l\'eliminazione dell\'account.', 'error');
   }
 }
 
@@ -7265,7 +7466,8 @@ const HACCP_PDF_SECTION_LABELS = {
   furniture: '🗄️ Pulizia Mobili (Cucina)',
   bar_temp: '❄️ Temperature Frigoriferi (Bar)',
   bar_cleaning: '🧽 Pulizie del Bar (Bar)',
-  bar_furniture: '🗄️ Pulizia Mobili (Bar)'
+  bar_furniture: '🗄️ Pulizia Mobili (Bar)',
+  pizzeria_furniture: '🗄️ Pulizia Mobili (Pizzeria)'
 };
 
 function updateAdminPdfButtonsVisibility() {

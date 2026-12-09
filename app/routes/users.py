@@ -401,7 +401,7 @@ def update_user(user_id: int, req: UserUpdateRequest, _: dict = Depends(require_
     return {"success": True, "message": "Utente e permessi aggiornati con successo."}
 
 @router.delete("/{user_id}")
-def delete_user(user_id: int, _: dict = Depends(require_admin)):
+def delete_user(user_id: int, current_admin: dict = Depends(require_admin)):
     conn = get_db()
     cursor = conn.cursor()
     cursor.execute("SELECT username, is_admin FROM utenti WHERE id = ?", (user_id,))
@@ -412,13 +412,16 @@ def delete_user(user_id: int, _: dict = Depends(require_admin)):
     if row["username"] == "admin":
         conn.close()
         raise HTTPException(status_code=400, detail="Impossibile eliminare l'amministratore principale.")
+    if current_admin and current_admin.get("id") == user_id:
+        conn.close()
+        raise HTTPException(status_code=400, detail="Non puoi eliminare l'account con cui sei attualmente connesso.")
 
     revoke_all_user_sessions(conn, user_id)
     cursor.execute("DELETE FROM permessi_utente WHERE utente_id = ?", (user_id,))
     cursor.execute("DELETE FROM utenti WHERE id = ?", (user_id,))
     conn.commit()
     conn.close()
-    return {"success": True, "message": f"Utente {row['username']} eliminato."}
+    return {"success": True, "message": f"Account '{row['username']}' eliminato definitivamente."}
 
 @router.post("/{user_id}/reset-password")
 def reset_password(user_id: int, req: PasswordResetRequest, _: dict = Depends(require_admin)):

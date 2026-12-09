@@ -60,15 +60,24 @@ ALLOWED_LABEL_PRODUCT_CATEGORIES = [
 ]
 _ALLOWED_LABEL_CAT_MAP = {c.lower(): c for c in ALLOWED_LABEL_PRODUCT_CATEGORIES}
 
+def _normalize_labels_area(area: Optional[str]) -> str:
+    a = (area or "cucina").strip().lower()
+    return "pizzeria" if a == "pizzeria" else "cucina"
+
+def _labels_perm(area: str, action: str) -> str:
+    return f"haccp.pizzeria.labels.{action}" if area == "pizzeria" else f"haccp.labels.{action}"
+
 class LabelProductCreate(BaseModel):
     sede_id: int
     nome_prodotto: str
     durata_ore: int = 48
     categoria: str
     note: Optional[str] = ""
+    area: Optional[str] = "cucina"  # 'cucina' | 'pizzeria'
 
 class LabelCreateRequest(BaseModel):
     sede_id: int
+    area: Optional[str] = "cucina"  # 'cucina' | 'pizzeria'
     prodotto: Optional[str] = None
     prodotto_nome: Optional[str] = None
     prodotto_id: Optional[int] = None
@@ -86,24 +95,33 @@ class LabelCreateRequest(BaseModel):
     idempotency_key: Optional[str] = None # Anti doppio-tocco / retry di rete
 
 @router.get("/labels/products")
-def list_label_products(sede_id: int = Query(...), user: dict = Depends(get_current_user)):
-    if not (user_has_permission(user, sede_id, "haccp.labels.view") or user_has_permission(user, sede_id, "haccp.labels.create")):
-        raise HTTPException(status_code=403, detail="Permesso non accordato per consultare i prodotti etichetta.")
+def list_label_products(
+    sede_id: int = Query(...),
+    area: str = Query("cucina"),
+    user: dict = Depends(get_current_user)
+):
+    norm_area = _normalize_labels_area(area)
+    if not (
+        user_has_permission(user, sede_id, _labels_perm(norm_area, "view"))
+        or user_has_permission(user, sede_id, _labels_perm(norm_area, "create"))
+    ):
+        raise HTTPException(status_code=403, detail=f"Permesso non accordato per consultare i prodotti etichetta ({norm_area}).")
 
     conn = get_db()
     cursor = conn.cursor()
     cursor.execute("""
         SELECT * FROM haccp_prodotti_etichette
-        WHERE sede_id = ? AND is_active = 1
+        WHERE sede_id = ? AND is_active = 1 AND COALESCE(area, 'cucina') = ?
         ORDER BY nome_prodotto ASC
-    """, (sede_id,))
+    """, (sede_id, norm_area))
     products = [dict(r) for r in cursor.fetchall()]
     conn.close()
-    return {"products": products}
+    return {"products": products, "area": norm_area}
 
 @router.post("/labels/products")
 def create_label_product(req: LabelProductCreate, user: dict = Depends(get_current_user)):
-    verify_sede_permission(user, req.sede_id, "haccp.labels.create")
+    norm_area = _normalize_labels_area(req.area)
+    verify_sede_permission(user, req.sede_id, _labels_perm(norm_area, "create"))
     nome_clean = (req.nome_prodotto or "").strip()
     if not nome_clean:
         raise HTTPException(status_code=400, detail="Il nome del prodotto alimentare è obbligatorio.")
@@ -117,17 +135,18 @@ def create_label_product(req: LabelProductCreate, user: dict = Depends(get_curre
     conn = get_db()
     cursor = conn.cursor()
     cursor.execute("""
-        INSERT INTO haccp_prodotti_etichette (sede_id, nome_prodotto, durata_ore, categoria, note)
-        VALUES (?, ?, ?, ?, ?)
-    """, (req.sede_id, nome_clean, req.durata_ore, cat_normalized, req.note))
+        INSERT INTO haccp_prodotti_etichette (sede_id, nome_prodotto, durata_ore, categoria, note, area)
+        VALUES (?, ?, ?, ?, ?, ?)
+    """, (req.sede_id, nome_clean, req.durata_ore, cat_normalized, req.note, norm_area))
     p_id = cursor.lastrowid
     conn.commit()
     conn.close()
-    return {"success": True, "id": p_id, "categoria": cat_normalized, "message": "Prodotto e durata memorizzati."}
+    return {"success": True, "id": p_id, "categoria": cat_normalized, "area": norm_area, "message": "Prodotto e durata memorizzati."}
 
 @router.post("/labels/create")
 def create_and_save_label(req: LabelCreateRequest, user: dict = Depends(get_current_user)):
-    verify_sede_permission(user, req.sede_id, "haccp.labels.create")
+    norm_area = _normalize_labels_area(req.area)
+    verify_sede_permission(user, req.sede_id, _labels_perm(norm_area, "create"))
     if req.numero_pezzi < 1:
         raise HTTPException(status_code=400, detail="Il numero di pezzi deve essere almeno 1.")
     
@@ -155,6 +174,7 @@ def create_and_save_label(req: LabelCreateRequest, user: dict = Depends(get_curr
                 d["prodotto_nome"] = d["prodotto"]
                 d["formato_larghezza_mm"] = d["larghezza_mm"]
                 d["formato_altezza_mm"] = d["altezza_mm"]
+                d["area"] = _normalize_labels_area(d.get("area"))
                 d["pezzo_label"] = f"Pezzo {d.get('numero_pezzo', 1)} di {d.get('numero_pezzi', 1)}"
                 labels.append(d)
             conn.close()
@@ -163,6 +183,7 @@ def create_and_save_label(req: LabelCreateRequest, user: dict = Depends(get_curr
                 "lot_id": lot_dict["id"],
                 "lotto_interno": lot_dict["lotto_interno"],
                 "numero_pezzi": lot_dict["numero_pezzi"],
+                "area": _normalize_labels_area(lot_dict.get("area")),
                 "labels": labels,
                 "label": labels[0] if labels else None,
                 "message": f"Lotto esistente recuperato (Idempotenza attiva): {lot_dict['lotto_interno']}."
@@ -178,13 +199,13 @@ def create_and_save_label(req: LabelCreateRequest, user: dict = Depends(get_curr
             sede_id, lotto_interno, lotto_originale, prodotto, prodotto_id,
             preparato_da, data_preparazione, data_scadenza, durata_ore,
             numero_pezzi, larghezza_mm, altezza_mm, idempotency_key,
-            avviso_scadenza, stato_scadenza
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'ATTIVO')
+            avviso_scadenza, stato_scadenza, area
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'ATTIVO', ?)
     """, (
         req.sede_id, lotto_interno, lotto_orig, prod_name, req.prodotto_id,
         req.preparato_da.strip(), req.data_preparazione, req.data_scadenza,
         req.durata_ore, req.numero_pezzi, w_mm, h_mm, req.idempotency_key,
-        avviso_val
+        avviso_val, norm_area
     ))
     lot_id = cursor.lastrowid
 
@@ -196,19 +217,20 @@ def create_and_save_label(req: LabelCreateRequest, user: dict = Depends(get_curr
                 sede_id, prodotto, preparato_da, data_preparazione,
                 data_scadenza, durata_ore, larghezza_mm, altezza_mm,
                 lotto_originale, lotto_interno, numero_pezzi, numero_pezzo, lotto_id,
-                avviso_scadenza, stato_scadenza
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'ATTIVO')
+                avviso_scadenza, stato_scadenza, area
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'ATTIVO', ?)
         """, (
             req.sede_id, prod_name, req.preparato_da.strip(),
             req.data_preparazione, req.data_scadenza, req.durata_ore,
             w_mm, h_mm, lotto_orig, lotto_interno, req.numero_pezzi, pezzo_num, lot_id,
-            avviso_val
+            avviso_val, norm_area
         ))
         lbl_id = cursor.lastrowid
         labels.append({
             "id": lbl_id,
             "lotto_id": lot_id,
             "sede_id": req.sede_id,
+            "area": norm_area,
             "prodotto": prod_name,
             "prodotto_nome": prod_name,
             "preparato_da": req.preparato_da.strip(),
@@ -234,6 +256,7 @@ def create_and_save_label(req: LabelCreateRequest, user: dict = Depends(get_curr
     return {
         "success": True,
         "lot_id": lot_id,
+        "area": norm_area,
         "lotto_interno": lotto_interno,
         "lotto_originale": lotto_orig,
         "numero_pezzi": req.numero_pezzi,
@@ -245,6 +268,7 @@ def create_and_save_label(req: LabelCreateRequest, user: dict = Depends(get_curr
 @router.get("/labels/history")
 def get_labels_history(
     sede_id: int = Query(...),
+    area: str = Query("cucina"),
     limit: int = 100,
     search: Optional[str] = None,
     lotto_interno: Optional[str] = None,
@@ -255,7 +279,8 @@ def get_labels_history(
     sort_by: Optional[str] = "recent",
     user: dict = Depends(get_current_user)
 ):
-    verify_sede_permission(user, sede_id, "haccp.labels.view")
+    norm_area = _normalize_labels_area(area)
+    verify_sede_permission(user, sede_id, _labels_perm(norm_area, "view"))
     conn = get_db()
     cursor = conn.cursor()
 
@@ -265,16 +290,17 @@ def get_labels_history(
 
     # Query su haccp_lotti con fallback su etichette legacy (lotto_id IS NULL)
     query = """
-        SELECT l.id as lotto_id, l.sede_id, l.lotto_interno, l.lotto_originale,
+        SELECT l.id as lotto_id, l.sede_id, COALESCE(l.area, 'cucina') as area,
+               l.lotto_interno, l.lotto_originale,
                l.prodotto, l.preparato_da, l.data_preparazione, l.data_scadenza,
                l.durata_ore, l.numero_pezzi, l.larghezza_mm, l.altezza_mm,
                COALESCE(l.avviso_scadenza, 0) as avviso_scadenza,
                COALESCE(l.stato_scadenza, 'ATTIVO') as stato_scadenza,
                l.created_at
         FROM haccp_lotti l
-        WHERE l.sede_id = ?
+        WHERE l.sede_id = ? AND COALESCE(l.area, 'cucina') = ?
     """
-    params: List[Any] = [sede_id]
+    params: List[Any] = [sede_id, norm_area]
 
     if search:
         s = f"%{search.strip().upper()}%"
@@ -331,7 +357,8 @@ def get_labels_history(
 
     # Recupera eventuali etichette pre-aggiornamento (compatibilità garantita)
     cursor.execute("""
-        SELECT id, sede_id, prodotto, preparato_da, data_preparazione, data_scadenza,
+        SELECT id, sede_id, COALESCE(area, 'cucina') as area,
+               prodotto, preparato_da, data_preparazione, data_scadenza,
                durata_ore, larghezza_mm, altezza_mm, COALESCE(lotto_originale, 'LEGACY') as lotto_originale,
                COALESCE(lotto_interno, 'PREC-000000') as lotto_interno,
                COALESCE(numero_pezzi, 1) as numero_pezzi, COALESCE(numero_pezzo, 1) as numero_pezzo,
@@ -339,9 +366,9 @@ def get_labels_history(
                COALESCE(stato_scadenza, 'ATTIVO') as stato_scadenza,
                created_at
         FROM haccp_etichette
-        WHERE sede_id = ? AND (lotto_id IS NULL OR lotto_id = 0)
+        WHERE sede_id = ? AND COALESCE(area, 'cucina') = ? AND (lotto_id IS NULL OR lotto_id = 0)
         ORDER BY id DESC LIMIT 50
-    """, (sede_id,))
+    """, (sede_id, norm_area))
     legacy_rows = []
     for r in cursor.fetchall():
         d = dict(r)
@@ -376,7 +403,7 @@ def get_labels_history(
             str(r.get("data_scadenza") or "9999-12-31 23:59").replace("T", " "),
             r.get("lotto_id") or r.get("id") or 0
         ))
-    return {"lotti": lotti, "labels": combined, "legacy": legacy_rows, "count": len(combined), "sort_by": norm_sort}
+    return {"lotti": lotti, "labels": combined, "legacy": legacy_rows, "count": len(combined), "sort_by": norm_sort, "area": norm_area}
 
 @router.get("/labels/{label_id}/reprint")
 def get_label_for_reprint(label_id: int, user: dict = Depends(get_current_user)):
@@ -388,7 +415,9 @@ def get_label_for_reprint(label_id: int, user: dict = Depends(get_current_user))
     if not row:
         raise HTTPException(status_code=404, detail="Etichetta non trovata.")
     lbl = dict(row)
-    verify_sede_permission(user, lbl["sede_id"], "haccp.labels.print")
+    norm_area = _normalize_labels_area(lbl.get("area"))
+    verify_sede_permission(user, lbl["sede_id"], _labels_perm(norm_area, "print"))
+    lbl["area"] = norm_area
     lbl["prodotto_nome"] = lbl.get("prodotto")
     lbl["formato_larghezza_mm"] = lbl.get("larghezza_mm", 50)
     lbl["formato_altezza_mm"] = lbl.get("altezza_mm", 40)
@@ -409,12 +438,14 @@ def get_lot_for_reprint(lot_id: int, user: dict = Depends(get_current_user)):
         conn.close()
         raise HTTPException(status_code=404, detail="Lotto non trovato.")
     lot = dict(lot_row)
-    verify_sede_permission(user, lot["sede_id"], "haccp.labels.print")
+    norm_area = _normalize_labels_area(lot.get("area"))
+    verify_sede_permission(user, lot["sede_id"], _labels_perm(norm_area, "print"))
 
     cursor.execute("SELECT * FROM haccp_etichette WHERE lotto_id = ? ORDER BY numero_pezzo ASC", (lot_id,))
     labels = []
     for r in cursor.fetchall():
         d = dict(r)
+        d["area"] = norm_area
         d["prodotto_nome"] = d["prodotto"]
         d["formato_larghezza_mm"] = d.get("larghezza_mm", 50)
         d["formato_altezza_mm"] = d.get("altezza_mm", 40)
@@ -422,25 +453,53 @@ def get_lot_for_reprint(lot_id: int, user: dict = Depends(get_current_user)):
         labels.append(d)
 
     conn.close()
+    lot["area"] = norm_area
     lot["prodotto_nome"] = lot["prodotto"]
     return {"lot": lot, "labels": labels, "count": len(labels)}
 
 @router.get("/labels/expiring")
-def get_expiring_labels(sede_id: int = Query(...), user: dict = Depends(get_current_user)):
+def get_expiring_labels(
+    sede_id: int = Query(...),
+    area: Optional[str] = Query(None),
+    user: dict = Depends(get_current_user)
+):
     """
     Restituisce i lotti con avviso scadenza attivo in scadenza oggi o già scaduti.
+    Se area è specificata ('cucina' o 'pizzeria'), filtra per quel reparto;
+    altrimenti include tutti i reparti etichette per cui l'utente ha permesso.
     """
-    verify_sede_permission(user, sede_id, "haccp.labels.view")
+    if area is not None and area.strip():
+        norm_area = _normalize_labels_area(area)
+        if not (
+            user_has_permission(user, sede_id, _labels_perm(norm_area, "view"))
+            or user_has_permission(user, sede_id, _labels_perm(norm_area, "create"))
+        ):
+            raise HTTPException(status_code=403, detail=f"Permesso non accordato per consultare gli avvisi etichette ({norm_area}).")
+        allowed_areas = [norm_area]
+    else:
+        allowed_areas = []
+        for a in ("cucina", "pizzeria"):
+            if (
+                user_has_permission(user, sede_id, _labels_perm(a, "view"))
+                or user_has_permission(user, sede_id, _labels_perm(a, "create"))
+            ):
+                allowed_areas.append(a)
+        if not allowed_areas:
+            raise HTTPException(status_code=403, detail="Permesso non accordato per consultare gli avvisi scadenza etichette.")
+
     conn = get_db()
     cursor = conn.cursor()
-    cursor.execute("""
-        SELECT id as lotto_id, sede_id, lotto_interno, lotto_originale, prodotto, prodotto_id,
+    placeholders = ",".join(["?"] * len(allowed_areas))
+    cursor.execute(f"""
+        SELECT id as lotto_id, sede_id, COALESCE(area, 'cucina') as area,
+               lotto_interno, lotto_originale, prodotto, prodotto_id,
                preparato_da, data_preparazione, data_scadenza, durata_ore,
                numero_pezzi, larghezza_mm, altezza_mm, avviso_scadenza, stato_scadenza, created_at
         FROM haccp_lotti
         WHERE sede_id = ? AND avviso_scadenza = 1 AND stato_scadenza = 'ATTIVO'
+          AND COALESCE(area, 'cucina') IN ({placeholders})
         ORDER BY data_scadenza ASC, id ASC
-    """, (sede_id,))
+    """, [sede_id] + allowed_areas)
     rows = [dict(r) for r in cursor.fetchall()]
     conn.close()
 
@@ -479,6 +538,7 @@ def get_expiring_labels(sede_id: int = Query(...), user: dict = Depends(get_curr
                 stato_txt = f"SCADE OGGI alle {dt_scad.strftime('%H:%M')} (tra {txt_mancano})"
                 urgenza = "warning"
 
+            r["area"] = _normalize_labels_area(r.get("area"))
             r["is_today"] = is_today
             r["is_past"] = is_past
             r["stato_txt"] = stato_txt
@@ -486,7 +546,7 @@ def get_expiring_labels(sede_id: int = Query(...), user: dict = Depends(get_curr
             r["scadenza_formatted"] = dt_scad.strftime("%d/%m/%Y %H:%M")
             expiring.append(r)
 
-    return {"expiring": expiring, "count": len(expiring), "sede_id": sede_id}
+    return {"expiring": expiring, "count": len(expiring), "sede_id": sede_id, "areas": allowed_areas}
 
 @router.post("/labels/lots/{lot_id}/consume")
 def mark_lot_consumed(lot_id: int, user: dict = Depends(get_current_user)):
@@ -495,13 +555,14 @@ def mark_lot_consumed(lot_id: int, user: dict = Depends(get_current_user)):
     """
     conn = get_db()
     cursor = conn.cursor()
-    cursor.execute("SELECT id, sede_id, lotto_interno, prodotto FROM haccp_lotti WHERE id = ?", (lot_id,))
+    cursor.execute("SELECT id, sede_id, lotto_interno, prodotto, COALESCE(area, 'cucina') as area FROM haccp_lotti WHERE id = ?", (lot_id,))
     lot = cursor.fetchone()
     if not lot:
         conn.close()
         raise HTTPException(status_code=404, detail="Lotto non trovato.")
-    
-    verify_sede_permission(user, lot["sede_id"], "haccp.labels.create")
+
+    norm_area = _normalize_labels_area(lot["area"])
+    verify_sede_permission(user, lot["sede_id"], _labels_perm(norm_area, "create"))
     cursor.execute("UPDATE haccp_lotti SET stato_scadenza = 'CONSUMATO' WHERE id = ?", (lot_id,))
     cursor.execute("UPDATE haccp_etichette SET stato_scadenza = 'CONSUMATO' WHERE lotto_id = ?", (lot_id,))
     conn.commit()
@@ -509,6 +570,7 @@ def mark_lot_consumed(lot_id: int, user: dict = Depends(get_current_user)):
     return {
         "success": True,
         "lot_id": lot_id,
+        "area": norm_area,
         "lotto_interno": lot["lotto_interno"],
         "message": f"Lotto {lot['lotto_interno']} ({lot['prodotto']}) contrassegnato come consumato/smaltito."
     }
@@ -540,7 +602,8 @@ def renew_expiring_lot(
 
     orig = dict(orig_row)
     sede_id = orig["sede_id"]
-    verify_sede_permission(user, sede_id, "haccp.labels.create")
+    norm_area = _normalize_labels_area(orig.get("area"))
+    verify_sede_permission(user, sede_id, _labels_perm(norm_area, "create"))
 
     durata_ore = int(orig.get("durata_ore") or 48)
     if durata_ore < 1:
@@ -589,12 +652,12 @@ def renew_expiring_lot(
             sede_id, lotto_interno, lotto_originale, prodotto, prodotto_id,
             preparato_da, data_preparazione, data_scadenza, durata_ore,
             numero_pezzi, larghezza_mm, altezza_mm, idempotency_key,
-            avviso_scadenza, stato_scadenza
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, 1, 'ATTIVO')
+            avviso_scadenza, stato_scadenza, area
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, 1, 'ATTIVO', ?)
     """, (
         sede_id, new_lotto_interno, lotto_orig, prod_name, prod_id,
         preparato_da, new_dt_prep, new_dt_scad, durata_ore,
-        num_pezzi, w_mm, h_mm
+        num_pezzi, w_mm, h_mm, norm_area
     ))
     new_lot_id = cursor.lastrowid
 
@@ -605,18 +668,19 @@ def renew_expiring_lot(
                 sede_id, prodotto, preparato_da, data_preparazione,
                 data_scadenza, durata_ore, larghezza_mm, altezza_mm,
                 lotto_originale, lotto_interno, numero_pezzi, numero_pezzo, lotto_id,
-                avviso_scadenza, stato_scadenza
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 'ATTIVO')
+                avviso_scadenza, stato_scadenza, area
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 'ATTIVO', ?)
         """, (
             sede_id, prod_name, preparato_da, new_dt_prep, new_dt_scad,
             durata_ore, w_mm, h_mm, lotto_orig, new_lotto_interno,
-            num_pezzi, pezzo_num, new_lot_id
+            num_pezzi, pezzo_num, new_lot_id, norm_area
         ))
         lbl_id = cursor.lastrowid
         new_labels.append({
             "id": lbl_id,
             "lotto_id": new_lot_id,
             "sede_id": sede_id,
+            "area": norm_area,
             "prodotto": prod_name,
             "prodotto_nome": prod_name,
             "preparato_da": preparato_da,
@@ -642,6 +706,7 @@ def renew_expiring_lot(
         "success": True,
         "old_lot_id": lot_id,
         "lot_id": new_lot_id,
+        "area": norm_area,
         "lotto_interno": new_lotto_interno,
         "prodotto": prod_name,
         "durata_ore": durata_ore,
@@ -657,13 +722,14 @@ def delete_label_lot(lot_id: int, user: dict = Depends(get_current_user)):
     """Elimina definitivamente un lotto registrato e tutte le relative etichette dallo storico."""
     conn = get_db()
     cursor = conn.cursor()
-    cursor.execute("SELECT id, sede_id, lotto_interno, prodotto FROM haccp_lotti WHERE id = ?", (lot_id,))
+    cursor.execute("SELECT id, sede_id, lotto_interno, prodotto, COALESCE(area, 'cucina') as area FROM haccp_lotti WHERE id = ?", (lot_id,))
     lot = cursor.fetchone()
     if not lot:
         conn.close()
         raise HTTPException(status_code=404, detail="Lotto/etichetta non trovato nello storico.")
 
-    verify_sede_permission(user, lot["sede_id"], "haccp.labels.create")
+    norm_area = _normalize_labels_area(lot["area"])
+    verify_sede_permission(user, lot["sede_id"], _labels_perm(norm_area, "create"))
     cursor.execute("DELETE FROM haccp_etichette WHERE lotto_id = ?", (lot_id,))
     cursor.execute("DELETE FROM haccp_lotti WHERE id = ?", (lot_id,))
     conn.commit()
@@ -671,6 +737,7 @@ def delete_label_lot(lot_id: int, user: dict = Depends(get_current_user)):
     return {
         "success": True,
         "lot_id": lot_id,
+        "area": norm_area,
         "lotto_interno": lot["lotto_interno"],
         "message": f"Etichetta / Lotto {lot['lotto_interno']} ({lot['prodotto']}) eliminato dallo storico."
     }
@@ -680,13 +747,14 @@ def delete_single_label(label_id: int, user: dict = Depends(get_current_user)):
     """Elimina una singola etichetta dallo storico (inclusi record legacy senza lotto_id)."""
     conn = get_db()
     cursor = conn.cursor()
-    cursor.execute("SELECT id, sede_id, lotto_id, prodotto, lotto_interno FROM haccp_etichette WHERE id = ?", (label_id,))
+    cursor.execute("SELECT id, sede_id, lotto_id, prodotto, lotto_interno, COALESCE(area, 'cucina') as area FROM haccp_etichette WHERE id = ?", (label_id,))
     lbl = cursor.fetchone()
     if not lbl:
         conn.close()
         raise HTTPException(status_code=404, detail="Etichetta non trovata nello storico.")
 
-    verify_sede_permission(user, lbl["sede_id"], "haccp.labels.create")
+    norm_area = _normalize_labels_area(lbl["area"])
+    verify_sede_permission(user, lbl["sede_id"], _labels_perm(norm_area, "create"))
     lot_id = lbl["lotto_id"]
     cursor.execute("DELETE FROM haccp_etichette WHERE id = ?", (label_id,))
 
@@ -703,6 +771,7 @@ def delete_single_label(label_id: int, user: dict = Depends(get_current_user)):
     return {
         "success": True,
         "label_id": label_id,
+        "area": norm_area,
         "message": f"Etichetta '{lbl['prodotto']}' eliminata dallo storico."
     }
 
@@ -1685,16 +1754,31 @@ def get_pest_inspection_detail(inspection_id: int, user: dict = Depends(get_curr
 # ========================================================
 def _normalize_furniture_area(area: Optional[str]) -> str:
     a = (area or "cucina").strip().lower()
-    return "bar" if a == "bar" else "cucina"
+    if a == "bar":
+        return "bar"
+    if a == "pizzeria":
+        return "pizzeria"
+    return "cucina"
 
 def _furniture_perm(area: str, action: str) -> str:
-    return f"haccp.bar.furniture.{action}" if area == "bar" else f"haccp.furniture.{action}"
+    if area == "bar":
+        return f"haccp.bar.furniture.{action}"
+    if area == "pizzeria":
+        return f"haccp.pizzeria.furniture.{action}"
+    return f"haccp.furniture.{action}"
+
+def _furniture_code_prefix(area: str) -> str:
+    if area == "bar":
+        return "MB"
+    if area == "pizzeria":
+        return "MP"
+    return "M"
 
 class FurnitureCreate(BaseModel):
     sede_id: int
     codice: Optional[str] = None
     nome: str
-    area: Optional[str] = "cucina" # 'cucina' | 'bar'
+    area: Optional[str] = "cucina" # 'cucina' | 'bar' | 'pizzeria'
 
 class FurnitureUpdate(BaseModel):
     codice: Optional[str] = None
@@ -1771,8 +1855,8 @@ def list_furniture(
 
         furniture.append(f)
 
-    # Prossimo codice suggerito per un nuovo mobile (es. M1, M2... per cucina / MB1, MB2... per bar)
-    prefix = "MB" if norm_area == "bar" else "M"
+    # Prossimo codice suggerito per un nuovo mobile (es. M1... cucina / MB1... bar / MP1... pizzeria)
+    prefix = _furniture_code_prefix(norm_area)
     max_num = 0
     for item in furniture:
         c = (item.get("codice") or "").strip().upper()
@@ -1794,10 +1878,10 @@ def add_furniture(req: FurnitureCreate, user: dict = Depends(get_current_user)):
     conn = get_db()
     cursor = conn.cursor()
 
-    prefix = "MB" if norm_area == "bar" else "M"
+    prefix = _furniture_code_prefix(norm_area)
     code = (req.codice or "").strip().upper()
     if not code:
-        # Genera progressivo automatico M1, M2... (cucina) o MB1, MB2... (bar)
+        # Genera progressivo automatico M1... (cucina), MB1... (bar), MP1... (pizzeria)
         cursor.execute("SELECT codice FROM haccp_mobili WHERE sede_id = ? AND COALESCE(area, 'cucina') = ?", (req.sede_id, norm_area))
         max_num = 0
         for r in cursor.fetchall():
@@ -2687,6 +2771,53 @@ def get_haccp_alerts(
                 "messaggio": f"Sono scadute le registrazioni dei frigoriferi Bar ({cnt_lbl})"
             })
 
+    # 11. HACCP PIZZERIA - Pulizia Mobili Pizzeria (cadenza 7 giorni su data)
+    if user_has_permission(user, sede_id, "haccp.pizzeria.furniture.view") or user_has_permission(user, sede_id, "haccp.pizzeria.furniture.record"):
+        cursor.execute("SELECT id, codice, nome FROM haccp_mobili WHERE sede_id = ? AND is_active = 1 AND area = 'pizzeria'", (sede_id,))
+        for mb in cursor.fetchall():
+            cursor.execute("""
+                SELECT data_pulizia, ora_pulizia
+                FROM haccp_pulizia_mobili
+                WHERE mobile_id = ?
+                ORDER BY data_pulizia DESC, ora_pulizia DESC, id DESC
+                LIMIT 1
+            """, (mb["id"],))
+            p_row = cursor.fetchone()
+            if not p_row:
+                alerts.append({
+                    "id": f"alert-pizzeria-furniture-{mb['id']}-never",
+                    "tipo": "pizzeria_furniture",
+                    "tab": "pizzeria_furniture",
+                    "area": "pizzeria",
+                    "titolo": "Pulizia mobile Pizzeria",
+                    "target_id": mb["id"],
+                    "nome_attrezzatura": f"Pizzeria {mb['codice']} - {mb['nome']}",
+                    "is_first_time": True,
+                    "ultima_registrazione": None,
+                    "scadenza": None,
+                    "overdue_text": "Prima registrazione da effettuare",
+                    "messaggio": f"Mobile Pizzeria '{mb['codice']} - {mb['nome']}': Prima registrazione pulizia da effettuare"
+                })
+            else:
+                last_date = _parse_date_only(p_row["data_pulizia"])
+                deadline_date = last_date + timedelta(days=7)
+                is_due, _, overdue_txt = _eval_daily_deadline(deadline_date, today, feminine=True)
+                if is_due:
+                    alerts.append({
+                        "id": f"alert-pizzeria-furniture-{mb['id']}-overdue",
+                        "tipo": "pizzeria_furniture",
+                        "tab": "pizzeria_furniture",
+                        "area": "pizzeria",
+                        "titolo": "Pulizia mobile Pizzeria",
+                        "target_id": mb["id"],
+                        "nome_attrezzatura": f"Pizzeria {mb['codice']} - {mb['nome']}",
+                        "is_first_time": False,
+                        "ultima_registrazione": p_row["data_pulizia"],
+                        "scadenza": deadline_date.strftime("%Y-%m-%d"),
+                        "overdue_text": overdue_txt,
+                        "messaggio": f"Mobile Pizzeria '{mb['codice']} - {mb['nome']}': pulizia {overdue_txt.lower()} (Ultima: {last_date.strftime('%d/%m/%Y')})"
+                    })
+
     # Assicura che ogni alert abbia il campo 'area' ('cucina' di default)
     for a in alerts:
         if "area" not in a:
@@ -2713,6 +2844,8 @@ ALL_ADMIN_HACCP_SECTIONS = [
     "bar_temp",
     "bar_cleaning",
     "bar_furniture",
+    "pizzeria_labels",
+    "pizzeria_furniture",
 ]
 ALL_ADMIN_HACCP_SECTIONS_SET = set(ALL_ADMIN_HACCP_SECTIONS)
 
@@ -2904,17 +3037,47 @@ def admin_reset_alerts(
                     VALUES (?, ?, ?, ?, ?, NULL)
                 """, (s_id, mb["id"], today_str, now_time_str, operatore_str))
 
-        # 7. Reset avvisi scadenza etichette (segna lotti scaduti o in scadenza come CONSUMATO)
+        # 6c. Pulizia Mobili PIZZERIA
+        if "pizzeria_furniture" in selected:
+            cursor.execute("""
+                SELECT id, codice, nome
+                FROM haccp_mobili
+                WHERE sede_id = ? AND is_active = 1 AND area = 'pizzeria'
+            """, (s_id,))
+            for mb in cursor.fetchall():
+                cursor.execute("""
+                    INSERT INTO haccp_pulizia_mobili (sede_id, mobile_id, data_pulizia, ora_pulizia, operatore, note)
+                    VALUES (?, ?, ?, ?, ?, NULL)
+                """, (s_id, mb["id"], today_str, now_time_str, operatore_str))
+
+        # 7a. Reset avvisi scadenza etichette CUCINA
         if "labels" in selected:
             cursor.execute("""
                 UPDATE haccp_lotti
                 SET stato_scadenza = 'CONSUMATO'
-                WHERE sede_id = ? AND avviso_scadenza = 1 AND stato_scadenza = 'ATTIVO'
+                WHERE sede_id = ? AND COALESCE(area, 'cucina') = 'cucina'
+                  AND avviso_scadenza = 1 AND stato_scadenza = 'ATTIVO'
             """, (s_id,))
             cursor.execute("""
                 UPDATE haccp_etichette
                 SET stato_scadenza = 'CONSUMATO'
-                WHERE sede_id = ? AND avviso_scadenza = 1 AND stato_scadenza = 'ATTIVO'
+                WHERE sede_id = ? AND COALESCE(area, 'cucina') = 'cucina'
+                  AND avviso_scadenza = 1 AND stato_scadenza = 'ATTIVO'
+            """, (s_id,))
+
+        # 7b. Reset avvisi scadenza etichette PIZZERIA
+        if "pizzeria_labels" in selected:
+            cursor.execute("""
+                UPDATE haccp_lotti
+                SET stato_scadenza = 'CONSUMATO'
+                WHERE sede_id = ? AND area = 'pizzeria'
+                  AND avviso_scadenza = 1 AND stato_scadenza = 'ATTIVO'
+            """, (s_id,))
+            cursor.execute("""
+                UPDATE haccp_etichette
+                SET stato_scadenza = 'CONSUMATO'
+                WHERE sede_id = ? AND area = 'pizzeria'
+                  AND avviso_scadenza = 1 AND stato_scadenza = 'ATTIVO'
             """, (s_id,))
 
     conn.commit()
@@ -3053,12 +3216,29 @@ def admin_clear_history(
             """, (s_id, s_id))
             _add_deleted("bar_furniture", cursor.rowcount)
 
+        if "pizzeria_furniture" in selected:
+            cursor.execute("""
+                DELETE FROM haccp_pulizia_mobili
+                WHERE sede_id = ?
+                  AND mobile_id IN (
+                      SELECT id FROM haccp_mobili WHERE sede_id = ? AND area = 'pizzeria'
+                  )
+            """, (s_id, s_id))
+            _add_deleted("pizzeria_furniture", cursor.rowcount)
+
         if "labels" in selected:
-            cursor.execute("DELETE FROM haccp_etichette WHERE sede_id = ?", (s_id,))
+            cursor.execute("DELETE FROM haccp_etichette WHERE sede_id = ? AND COALESCE(area, 'cucina') = 'cucina'", (s_id,))
             cnt_et = max(0, cursor.rowcount)
-            cursor.execute("DELETE FROM haccp_lotti WHERE sede_id = ?", (s_id,))
+            cursor.execute("DELETE FROM haccp_lotti WHERE sede_id = ? AND COALESCE(area, 'cucina') = 'cucina'", (s_id,))
             cnt_lot = max(0, cursor.rowcount)
             _add_deleted("labels", cnt_et + cnt_lot)
+
+        if "pizzeria_labels" in selected:
+            cursor.execute("DELETE FROM haccp_etichette WHERE sede_id = ? AND area = 'pizzeria'", (s_id,))
+            cnt_et = max(0, cursor.rowcount)
+            cursor.execute("DELETE FROM haccp_lotti WHERE sede_id = ? AND area = 'pizzeria'", (s_id,))
+            cnt_lot = max(0, cursor.rowcount)
+            _add_deleted("pizzeria_labels", cnt_et + cnt_lot)
 
     conn.commit()
     conn.close()
@@ -3103,6 +3283,7 @@ def export_haccp_section_pdf(
         "cleaning_walls", "cleaning_windows", "cleaning_warehouse", "cleaning_pantry",
         "pests", "furniture",
         "bar_temp", "bar_cleaning", "bar_furniture",
+        "pizzeria_furniture",
     }
     if sec not in allowed_sections:
         raise HTTPException(status_code=400, detail=f"Sezione HACCP non valida per l'esportazione PDF: '{sec}'.")
@@ -3341,14 +3522,26 @@ def export_haccp_section_pdf(
                 {"text": _fmt_date(r.get("prossima_scadenza")), "align": "center"},
             ])
 
-    elif sec in ("furniture", "bar_furniture"):
-        is_bar = (sec == "bar_furniture")
-        area_val = "bar" if is_bar else "cucina"
-        section_title = "Pulizia Mobili Bar" if is_bar else "Pulizia Mobili Cucina"
-        area_label = "AREA BAR" if is_bar else "AREA CUCINA"
-        accent_hex = "#7e22ce"
+    elif sec in ("furniture", "bar_furniture", "pizzeria_furniture"):
+        if sec == "bar_furniture":
+            area_val = "bar"
+            section_title = "Pulizia Mobili Bar"
+            area_label = "AREA BAR"
+            accent_hex = "#7e22ce"
+            file_slug = "Pulizia_Mobili_Bar"
+        elif sec == "pizzeria_furniture":
+            area_val = "pizzeria"
+            section_title = "Pulizia Mobili Pizzeria"
+            area_label = "AREA PIZZERIA"
+            accent_hex = "#be123c"
+            file_slug = "Pulizia_Mobili_Pizzeria"
+        else:
+            area_val = "cucina"
+            section_title = "Pulizia Mobili Cucina"
+            area_label = "AREA CUCINA"
+            accent_hex = "#7e22ce"
+            file_slug = "Pulizia_Mobili_Cucina"
         subtitle_note = "Registro sanificazione settimanale (7 giorni) mobili e piani numerati."
-        file_slug = "Pulizia_Mobili_Bar" if is_bar else "Pulizia_Mobili_Cucina"
 
         cursor.execute("""
             SELECT p.data_pulizia, p.ora_pulizia, p.operatore, p.note, m.codice, m.nome as mobile_nome

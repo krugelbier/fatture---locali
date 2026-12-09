@@ -694,14 +694,14 @@
         <!-- UNICO BANNER LAMPEGGIANTE COMPATTO PRODOTTI IN SCADENZA (APRE POPUP GESTIONE / RINNOVA) -->
         <div id="labels-expiring-alert-banner" class="hidden"></div>
 
-        <!-- 2.0 MACRO-HUB HACCP (SCELTA AREA: CUCINA vs BAR) -->
+        <!-- 2.0 MACRO-HUB HACCP (SCELTA AREA: CUCINA, BAR, PIZZERIA) -->
         <div id="haccp-macro-hub-view" class="space-y-6">
           <div class="flex flex-wrap items-center justify-between gap-3 bg-white p-5 rounded-2xl border border-amber-200/80 shadow-sm brand-card-accent">
             <div class="flex items-center space-x-3.5">
               <img src="/static/img/logo-haccp-ok.png" alt="HACCP OK" class="w-12 h-12 rounded-xl shadow-md ring-1 ring-amber-400/40 flex-shrink-0">
               <div>
                 <h2 class="text-xl font-black text-slate-900">Menù Autocontrollo <span class="text-amber-600">HACCP</span> <span class="text-emerald-600">OK</span></h2>
-                <p class="text-xs text-slate-500 mt-0.5">Seleziona la macro-area operativa (Cucina o Bar) per gestire registri, pulizie e controlli</p>
+                <p class="text-xs text-slate-500 mt-0.5">Seleziona il reparto operativo (Cucina, Bar o Pizzeria) per gestire registri, etichette, pulizie e controlli</p>
               </div>
             </div>
             <div class="flex items-center space-x-2">
@@ -712,7 +712,7 @@
             </div>
           </div>
 
-          <div id="haccp-macro-cards-grid" class="grid grid-cols-1 md:grid-cols-2 gap-6">
+          <div id="haccp-macro-cards-grid" class="grid grid-cols-1 md:grid-cols-3 gap-6">
             <!-- Macro-Card 1: CUCINA -->
             <div id="haccp-macro-card-cucina" onclick="openHaccpMacro('cucina')" class="bg-white p-7 rounded-3xl border-2 border-slate-200 hover:border-emerald-500 hover:shadow-2xl transition-all cursor-pointer group flex flex-col justify-between active:scale-[0.98] relative overflow-hidden">
               <div>
@@ -769,6 +769,32 @@
                 <i data-lucide="arrow-right" class="w-5 h-5 transform group-hover:translate-x-1.5 transition-transform"></i>
               </div>
             </div>
+
+            <!-- Macro-Card 3: PIZZERIA -->
+            <div id="haccp-macro-card-pizzeria" onclick="openHaccpMacro('pizzeria')" class="bg-white p-7 rounded-3xl border-2 border-slate-200 hover:border-rose-500 hover:shadow-2xl transition-all cursor-pointer group flex flex-col justify-between active:scale-[0.98] relative overflow-hidden">
+              <div>
+                <div class="flex items-center justify-between gap-3 mb-5">
+                  <div class="w-16 h-16 rounded-2xl bg-rose-50 text-rose-600 group-hover:bg-rose-600 group-hover:text-white flex items-center justify-center transition-all text-4xl shadow-xs">
+                    🍕
+                  </div>
+                  <div id="macro-badge-pizzeria" class="text-xs font-bold px-3 py-1.5 rounded-full bg-rose-50 text-rose-800 border border-rose-200">
+                    Reparto Pizzeria
+                  </div>
+                </div>
+                <h3 class="text-2xl font-black text-slate-900 group-hover:text-rose-700 transition-colors">HACCP Pizzeria</h3>
+                <p class="text-sm text-slate-500 mt-2 leading-relaxed">
+                  Etichette ingredienti, impasti e semilavorati del reparto pizzeria con calcolo scadenze e stampa 50×40mm, più registro settimanale pulizia mobili e banchi pizzeria.
+                </p>
+                <div class="mt-4 flex flex-wrap gap-1.5">
+                  <span class="text-[11px] font-semibold px-2 py-0.5 rounded-md bg-rose-50 text-rose-800 border border-rose-200/70">🏷️ Etichette Pizzeria</span>
+                  <span class="text-[11px] font-semibold px-2 py-0.5 rounded-md bg-purple-50 text-purple-800 border border-purple-200/70">🗄️ Pulizia Mobili Pizzeria (7gg)</span>
+                </div>
+              </div>
+              <div class="mt-6 pt-4 border-t border-slate-100 flex items-center justify-between text-sm font-bold text-rose-700">
+                <span>Apri sezione Pizzeria</span>
+                <i data-lucide="arrow-right" class="w-5 h-5 transform group-hover:translate-x-1.5 transition-transform"></i>
+              </div>
+            </div>
           </div>
         </div>
 
@@ -778,7 +804,7 @@
             <div class="flex items-center space-x-3">
               <button id="btn-back-to-macro-from-cucina" onclick="backToHaccpMacroHub()" class="px-3.5 py-2 rounded-xl text-xs font-bold text-slate-800 bg-slate-100 hover:bg-slate-200 active:bg-slate-300 border border-slate-300 flex items-center space-x-1.5 transition-all cursor-pointer shadow-xs active:scale-95">
                 <i data-lucide="arrow-left" class="w-4 h-4 text-slate-600"></i>
-                <span>← Cucina / Bar</span>
+                <span>← Reparti HACCP</span>
               </button>
               <div>
                 <h2 class="text-xl font-black text-slate-900">🍳 Autocontrollo HACCP – Cucina</h2>
@@ -971,7 +997,7 @@
             <div class="flex items-center space-x-3">
               <button id="btn-back-to-macro-from-bar" onclick="backToHaccpMacroHub()" class="px-3.5 py-2 rounded-xl text-xs font-bold text-slate-800 bg-slate-100 hover:bg-slate-200 active:bg-slate-300 border border-slate-300 flex items-center space-x-1.5 transition-all cursor-pointer shadow-xs active:scale-95">
                 <i data-lucide="arrow-left" class="w-4 h-4 text-slate-600"></i>
-                <span>← Cucina / Bar</span>
+                <span>← Reparti HACCP</span>
               </button>
               <div>
                 <h2 class="text-xl font-black text-slate-900">☕ Autocontrollo HACCP – Bar</h2>
@@ -1039,17 +1065,74 @@
           </div>
         </div>
 
-        <!-- 2.1 TAB ETICHETTE ALIMENTI -->
+        <!-- 2.0d HUB PRINCIPALE HACCP PIZZERIA -->
+        <div id="haccp-pizzeria-hub-view" class="space-y-6 hidden">
+          <div class="flex flex-wrap items-center justify-between gap-3 bg-white p-5 rounded-2xl border border-slate-200 shadow-xs">
+            <div class="flex items-center space-x-3">
+              <button id="btn-back-to-macro-from-pizzeria" onclick="backToHaccpMacroHub()" class="px-3.5 py-2 rounded-xl text-xs font-bold text-slate-800 bg-slate-100 hover:bg-slate-200 active:bg-slate-300 border border-slate-300 flex items-center space-x-1.5 transition-all cursor-pointer shadow-xs active:scale-95">
+                <i data-lucide="arrow-left" class="w-4 h-4 text-slate-600"></i>
+                <span>← Reparti HACCP</span>
+              </button>
+              <div>
+                <h2 class="text-xl font-black text-slate-900">🍕 Autocontrollo HACCP – Pizzeria</h2>
+                <p class="text-xs text-slate-500 mt-0.5">Seleziona una funzione del reparto pizzeria per stampare etichette o registrare la pulizia mobili</p>
+              </div>
+            </div>
+            <div class="flex items-center space-x-2">
+              <span class="text-xs font-bold px-3 py-1.5 rounded-xl bg-rose-50 text-rose-800 border border-rose-200">
+                Reparto Pizzeria
+              </span>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-5">
+            <!-- Card Pizzeria 1: Etichette Pizzeria -->
+            <div id="haccp-card-pizzeria_labels" onclick="openHaccpFunction('pizzeria_labels')" class="bg-white p-6 rounded-2xl border-2 border-slate-200 hover:border-rose-500 hover:shadow-xl transition-all cursor-pointer group flex flex-col justify-between active:scale-[0.98]">
+              <div>
+                <div class="w-14 h-14 rounded-2xl bg-rose-50 text-rose-600 group-hover:bg-rose-600 group-hover:text-white flex items-center justify-center transition-all mb-4 text-3xl shadow-xs">
+                  🏷️
+                </div>
+                <h3 class="text-lg font-extrabold text-slate-900 group-hover:text-rose-700 transition-colors">Etichette Pizzeria</h3>
+                <p class="text-xs text-slate-500 mt-1.5 leading-relaxed">
+                  Lotti ingredienti, impasti e preparazioni pizzeria con calcolo automatico scadenze, avvisi lampeggianti, rinnovo rapido e stampa termica 50×40mm (Clabel CT221D).
+                </p>
+              </div>
+              <div class="mt-5 pt-3.5 border-t border-slate-100 flex items-center justify-between text-xs font-bold text-rose-700">
+                <span>Apri etichette pizzeria</span>
+                <i data-lucide="arrow-right" class="w-4 h-4 transform group-hover:translate-x-1 transition-transform"></i>
+              </div>
+            </div>
+
+            <!-- Card Pizzeria 2: Pulizia Mobili Pizzeria -->
+            <div id="haccp-card-pizzeria_furniture" onclick="openHaccpFunction('pizzeria_furniture')" class="bg-white p-6 rounded-2xl border-2 border-slate-200 hover:border-purple-500 hover:shadow-xl transition-all cursor-pointer group flex flex-col justify-between active:scale-[0.98]">
+              <div>
+                <div class="w-14 h-14 rounded-2xl bg-purple-50 text-purple-600 group-hover:bg-purple-600 group-hover:text-white flex items-center justify-center transition-all mb-4 text-3xl shadow-xs">
+                  🗄️
+                </div>
+                <h3 class="text-lg font-extrabold text-slate-900 group-hover:text-purple-700 transition-colors">Pulizia Mobili Pizzeria</h3>
+                <p class="text-xs text-slate-500 mt-1.5 leading-relaxed">
+                  Sanificazione settimanale (7 giorni) di mobili, banchi e piani di lavoro del reparto pizzeria numerati (MP1, MP2...) con stampa etichette adesive identificative.
+                </p>
+              </div>
+              <div class="mt-5 pt-3.5 border-t border-slate-100 flex items-center justify-between text-xs font-bold text-purple-700">
+                <span>Apri registro mobili pizzeria</span>
+                <i data-lucide="arrow-right" class="w-4 h-4 transform group-hover:translate-x-1 transition-transform"></i>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 2.1 TAB ETICHETTE ALIMENTI (CONDIVISO CUCINA & PIZZERIA VIA activeLabelsArea) -->
         <div id="haccp-subview-labels" class="space-y-6 hidden">
           <div class="flex items-center justify-between bg-white p-3.5 rounded-2xl border border-slate-200 shadow-xs">
-            <button onclick="backToHaccpHub()" class="px-4 py-2 rounded-xl text-xs font-bold text-slate-800 bg-slate-100 hover:bg-slate-200 active:bg-slate-300 border border-slate-300 flex items-center space-x-2 transition-all cursor-pointer shadow-xs active:scale-95">
+            <button id="btn-back-from-labels" onclick="backFromLabelsView()" class="px-4 py-2 rounded-xl text-xs font-bold text-slate-800 bg-slate-100 hover:bg-slate-200 active:bg-slate-300 border border-slate-300 flex items-center space-x-2 transition-all cursor-pointer shadow-xs active:scale-95">
               <i data-lucide="arrow-left" class="w-4 h-4 text-slate-600"></i>
-              <span>← Torna al Menù Cucina</span>
+              <span id="labels-back-btn-text">← Torna al Menù Cucina</span>
             </button>
             <div class="flex items-center space-x-2">
-              <span class="text-xs font-bold text-slate-400 uppercase tracking-wider">HACCP</span>
+              <span id="labels-breadcrumb-area" class="text-xs font-bold text-slate-400 uppercase tracking-wider">HACCP CUCINA</span>
               <span class="text-slate-300">•</span>
-              <span class="text-sm font-extrabold text-emerald-800">🏷️ Etichette Alimenti &amp; Lotti</span>
+              <span id="labels-breadcrumb-title" class="text-sm font-extrabold text-emerald-800">🏷️ Etichette Alimenti &amp; Lotti</span>
             </div>
           </div>
 
@@ -2426,6 +2509,122 @@
           </div>
         </div>
 
+        <!-- 2.12b TAB PIZZERIA: PULIZIA MOBILI PIZZERIA (CADENZA 7 GIORNI & ETICHETTE MP1, MP2...) -->
+        <div id="haccp-subview-pizzeria_furniture" class="space-y-6 hidden">
+          <div class="flex items-center justify-between bg-white p-3.5 rounded-2xl border border-slate-200 shadow-xs">
+            <button onclick="backToHaccpPizzeriaHub()" class="px-4 py-2 rounded-xl text-xs font-bold text-slate-800 bg-slate-100 hover:bg-slate-200 active:bg-slate-300 border border-slate-300 flex items-center space-x-2 transition-all cursor-pointer shadow-xs active:scale-[0.98]">
+              <i data-lucide="arrow-left" class="w-4 h-4 text-slate-600"></i>
+              <span>← Torna al Menù Pizzeria</span>
+            </button>
+            <div class="flex items-center space-x-2">
+              <span class="text-xs font-bold text-slate-400 uppercase tracking-wider">HACCP PIZZERIA</span>
+              <span class="text-slate-300">•</span>
+              <span class="text-sm font-extrabold text-rose-700">🗄️ Pulizia Mobili Pizzeria</span>
+              <button type="button" onclick="openHaccpPdfModal('pizzeria_furniture')" class="admin-only-pdf-btn hidden ml-2 px-3 py-1.5 rounded-xl text-xs font-bold text-white bg-slate-900 hover:bg-slate-800 active:scale-95 transition-all flex items-center space-x-1.5 shadow-xs cursor-pointer" title="Esporta o stampa lo storico in PDF (Solo Admin)">
+                <i data-lucide="file-text" class="w-3.5 h-3.5 text-rose-400"></i>
+                <span>Esporta PDF</span>
+              </button>
+            </div>
+          </div>
+
+          <!-- Avviso tab-specifico per mobili pizzeria scaduti -->
+          <div id="tab-alert-pizzeria_furniture" class="hidden"></div>
+
+          <!-- Header Mobili Pizzeria -->
+          <div class="flex flex-wrap items-center justify-between gap-3 bg-white p-4 rounded-2xl border border-slate-200 shadow-xs">
+            <div>
+              <h3 class="text-base font-bold text-slate-900">Registro Sanificazione e Pulizia Mobili Pizzeria</h3>
+              <p class="text-xs text-slate-500">Numerazione progressiva (MP1, MP2...), controllo scadenza ogni 7 giorni e stampa etichette 50×40mm su Clabel CT221D</p>
+            </div>
+            <div class="flex flex-wrap items-center gap-2">
+              <button type="button" onclick="connectClabelBluetooth()" class="clabel-btn-connect px-3 py-2 rounded-xl text-xs font-black btn-brand-gold flex items-center space-x-1.5 cursor-pointer active:scale-95 transition-all">
+                <i data-lucide="bluetooth" class="w-3.5 h-3.5"></i>
+                <span>Collega CT221D</span>
+              </button>
+              <button type="button" onclick="openClabelSettingsModal()" class="px-3 py-2 rounded-xl text-xs font-bold text-slate-700 bg-slate-100 hover:bg-slate-200 border border-slate-300 flex items-center space-x-1 cursor-pointer" title="Impostazioni Clabel CT221D">
+                <i data-lucide="settings" class="w-3.5 h-3.5"></i>
+                <span class="hidden sm:inline">CT221D</span>
+              </button>
+              <button onclick="printAllFurnitureLabels('pizzeria')" class="px-3.5 py-2 rounded-xl text-xs font-bold text-slate-700 bg-white hover:bg-slate-50 border border-slate-300 transition-colors flex items-center space-x-1.5 cursor-pointer shadow-xs">
+                <i data-lucide="printer" class="w-4 h-4 text-rose-600"></i>
+                <span>Stampa Tutte le Etichette</span>
+              </button>
+              <button id="btn-add-pizzeria-furniture" onclick="openNewFurnitureModal('pizzeria')" class="px-3.5 py-2 rounded-xl text-xs font-bold text-slate-700 bg-slate-100 hover:bg-slate-200 border border-slate-300 transition-colors hidden flex items-center space-x-1.5 cursor-pointer">
+                <i data-lucide="plus-circle" class="w-4 h-4 text-rose-600"></i>
+                <span>+ Aggiungi Nuovo Mobile Pizzeria</span>
+              </button>
+            </div>
+          </div>
+
+          <!-- Cards Mobili Pizzeria Attivi -->
+          <div id="pizzeria-furniture-cards-container" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4"></div>
+
+          <!-- Form Rapido Registra Pulizia Mobile Pizzeria -->
+          <div id="card-record-pizzeria-furniture" class="bg-white p-6 rounded-2xl border-2 border-rose-200 shadow-sm space-y-4">
+            <h4 class="font-bold text-base text-slate-900 flex items-center space-x-2">
+              <i data-lucide="sparkles" class="w-5 h-5 text-rose-600"></i>
+              <span>Registra Sanificazione e Pulizia Mobile Pizzeria</span>
+            </h4>
+
+            <form onsubmit="handleRecordFurnitureSubmit(event, 'pizzeria')" class="space-y-4">
+              <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div>
+                  <label class="block text-xs font-bold uppercase text-slate-600 mb-1">Mobile / Banco Pizzeria *</label>
+                  <select id="pizzeria-furniture-select-mobile" required class="w-full text-base px-3 py-2.5 rounded-xl border border-slate-300 bg-white"></select>
+                </div>
+
+                <div>
+                  <label class="block text-xs font-bold uppercase text-slate-600 mb-1">Operatore *</label>
+                  <input type="text" id="pizzeria-furniture-operatore" required placeholder="Nome operatore" class="w-full text-base px-3 py-2.5 rounded-xl border border-slate-300">
+                </div>
+
+                <div>
+                  <label class="block text-xs font-bold uppercase text-slate-600 mb-1">Data &amp; Ora Intervento *</label>
+                  <input type="datetime-local" id="pizzeria-furniture-datetime" required class="w-full text-base px-3 py-2.5 rounded-xl border border-slate-300">
+                </div>
+              </div>
+
+              <div>
+                <label class="block text-xs font-bold uppercase text-slate-600 mb-1">Note / Prodotti Utilizzati (Opzionale)</label>
+                <input type="text" id="pizzeria-furniture-note" placeholder="es. Sanificato banco pizzeria e cassettiera impasti con prodotto HACCP..." class="w-full text-sm px-3.5 py-2.5 rounded-xl border border-slate-300">
+              </div>
+
+              <div class="flex justify-end pt-2">
+                <button type="submit" class="w-full sm:w-auto py-3.5 px-8 rounded-xl text-base font-bold text-white bg-slate-900 hover:bg-slate-800 transition-colors shadow-md flex items-center justify-center space-x-2 cursor-pointer">
+                  <i data-lucide="check" class="w-5 h-5 text-emerald-400"></i>
+                  <span>Salva Registrazione Pulizia</span>
+                </button>
+              </div>
+            </form>
+          </div>
+
+          <!-- Storico Pulizia Mobili Pizzeria -->
+          <div class="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
+            <div class="p-4 border-b border-slate-100 flex flex-wrap items-center justify-between gap-3 bg-slate-50">
+              <h4 class="font-bold text-sm text-slate-800">Storico Registrazioni Pulizia Mobili Pizzeria</h4>
+              <div class="flex items-center space-x-2">
+                <select id="pizzeria-furniture-history-filter" onchange="loadFurnitureHistory('pizzeria')" class="text-xs px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white">
+                  <option value="">Tutti i mobili pizzeria</option>
+                </select>
+              </div>
+            </div>
+            <div class="overflow-x-auto">
+              <table class="w-full text-left text-xs border-collapse">
+                <thead>
+                  <tr class="bg-slate-100/70 text-slate-600 font-semibold uppercase tracking-wider">
+                    <th class="py-2.5 px-4">Data &amp; Ora</th>
+                    <th class="py-2.5 px-4">Codice</th>
+                    <th class="py-2.5 px-4">Mobile / Banco Pizzeria</th>
+                    <th class="py-2.5 px-4">Operatore</th>
+                    <th class="py-2.5 px-4">Note / Prodotti</th>
+                  </tr>
+                </thead>
+                <tbody id="pizzeria-furniture-history-table-body" class="divide-y divide-slate-100"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+
         <!-- 2.13 TAB BAR: TEMPERATURE FRIGORIFERI BAR -->
         <div id="haccp-subview-bar_temp" class="space-y-6 hidden">
           <div class="flex items-center justify-between bg-white p-3.5 rounded-2xl border border-slate-200 shadow-xs">
@@ -3381,6 +3580,7 @@
           <button type="button" onclick="selectAdminResetPreset('all')" class="px-2.5 py-1.5 rounded-lg text-[11px] font-bold bg-amber-100 hover:bg-amber-200 text-amber-950 border border-amber-300 cursor-pointer">Seleziona Tutto</button>
           <button type="button" onclick="selectAdminResetPreset('cucina')" class="px-2.5 py-1.5 rounded-lg text-[11px] font-bold bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 cursor-pointer">🍳 Solo Cucina</button>
           <button type="button" onclick="selectAdminResetPreset('bar')" class="px-2.5 py-1.5 rounded-lg text-[11px] font-bold bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 cursor-pointer">☕ Solo Bar</button>
+          <button type="button" onclick="selectAdminResetPreset('pizzeria')" class="px-2.5 py-1.5 rounded-lg text-[11px] font-bold bg-rose-50 hover:bg-rose-100 text-rose-800 border border-rose-200 cursor-pointer">🍕 Solo Pizzeria</button>
           <button type="button" id="btn-reset-preset-current" onclick="selectAdminResetPreset('current')" class="hidden px-2.5 py-1.5 rounded-lg text-[11px] font-bold bg-slate-900 hover:bg-slate-800 text-[#F5C542] border border-slate-700 cursor-pointer">Solo sezione aperta</button>
           <button type="button" onclick="selectAdminResetPreset('none')" class="px-2.5 py-1.5 rounded-lg text-[11px] font-semibold bg-slate-100 hover:bg-slate-200 text-slate-600 border border-slate-200 cursor-pointer">Deseleziona</button>
         </div>
@@ -3401,6 +3601,15 @@
             <span>Area HACCP Bar</span>
           </div>
           <div id="admin-reset-sections-bar" class="grid grid-cols-1 sm:grid-cols-2 gap-2"></div>
+        </div>
+
+        <!-- Sezioni Pizzeria -->
+        <div class="space-y-2 pt-1">
+          <div class="text-[11px] font-black uppercase tracking-wider text-rose-700 flex items-center space-x-1.5">
+            <span>🍕</span>
+            <span>Area HACCP Pizzeria</span>
+          </div>
+          <div id="admin-reset-sections-pizzeria" class="grid grid-cols-1 sm:grid-cols-2 gap-2"></div>
         </div>
 
         <div class="flex items-center space-x-2 pt-2 border-t border-slate-100">
@@ -3458,6 +3667,7 @@
           <button type="button" onclick="selectAdminClearPreset('all')" class="px-2.5 py-1.5 rounded-lg text-[11px] font-bold bg-rose-100 hover:bg-rose-200 text-rose-900 border border-rose-300 cursor-pointer">Seleziona Tutto</button>
           <button type="button" onclick="selectAdminClearPreset('cucina')" class="px-2.5 py-1.5 rounded-lg text-[11px] font-bold bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 cursor-pointer">🍳 Solo Cucina</button>
           <button type="button" onclick="selectAdminClearPreset('bar')" class="px-2.5 py-1.5 rounded-lg text-[11px] font-bold bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 cursor-pointer">☕ Solo Bar</button>
+          <button type="button" onclick="selectAdminClearPreset('pizzeria')" class="px-2.5 py-1.5 rounded-lg text-[11px] font-bold bg-rose-50 hover:bg-rose-100 text-rose-800 border border-rose-200 cursor-pointer">🍕 Solo Pizzeria</button>
           <button type="button" id="btn-clear-preset-current" onclick="selectAdminClearPreset('current')" class="hidden px-2.5 py-1.5 rounded-lg text-[11px] font-bold bg-slate-900 hover:bg-slate-800 text-rose-300 border border-slate-700 cursor-pointer">Solo sezione aperta</button>
           <button type="button" onclick="selectAdminClearPreset('none')" class="px-2.5 py-1.5 rounded-lg text-[11px] font-semibold bg-slate-100 hover:bg-slate-200 text-slate-600 border border-slate-200 cursor-pointer">Deseleziona</button>
         </div>
@@ -3478,6 +3688,15 @@
             <span>Area HACCP Bar</span>
           </div>
           <div id="admin-clear-sections-bar" class="grid grid-cols-1 sm:grid-cols-2 gap-2"></div>
+        </div>
+
+        <!-- Sezioni Pizzeria -->
+        <div class="space-y-2 pt-1">
+          <div class="text-[11px] font-black uppercase tracking-wider text-rose-700 flex items-center space-x-1.5">
+            <span>🍕</span>
+            <span>Area HACCP Pizzeria</span>
+          </div>
+          <div id="admin-clear-sections-pizzeria" class="grid grid-cols-1 sm:grid-cols-2 gap-2"></div>
         </div>
 
         <div class="flex items-center space-x-2 pt-2 border-t border-slate-100">
@@ -4054,6 +4273,6 @@
 
   <!-- Scripts (con parametro versione per forzare il refresh della cache browser) -->
   <script src="/static/js/clabel_printer.js?v=20261209_uniform_equipment_labels_v8"></script>
-  <script src="/static/js/app.js?v=20261209_uniform_equipment_labels_v44"></script>
+  <script src="/static/js/app.js?v=20261209_delete_user_pizzeria_v45"></script>
 </body>
 </html>
