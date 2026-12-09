@@ -489,89 +489,95 @@ function renderFoodLabelToCanvas(lbl, venueName, customCfg = null) {
 function renderFurnitureLabelToCanvas(item, venueName, areaTag = 'HACCP', customCfg = null) {
   const cfg = customCfg || getClabelConfig();
   const { canvas, ctx, w, h } = _createLabelCanvas(cfg);
-  const pad = 10;
+  const pad = 8;
   const innerW = w - pad * 2;
   const scale = h / 320;
 
-  // Bordo esterno
+  // Bordo esterno nitido (identico alle etichette frigoriferi cucina)
   ctx.strokeStyle = '#000000';
-  ctx.lineWidth = 4;
+  ctx.lineWidth = 3;
   ctx.strokeRect(4, 4, w - 8, h - 8);
 
-  // 1. Intestazione: Locale + Tag Area invertito
-  let y = Math.round(16 * scale) + 12;
+  // 1. Intestazione compatta in alto
+  const headerY = Math.round(18 * scale);
   ctx.fillStyle = '#000000';
-  ctx.font = `900 ${Math.round(14 * scale)}px Arial, Helvetica, sans-serif`;
+  ctx.font = `900 ${Math.round(11 * scale)}px Arial, Helvetica, sans-serif`;
   ctx.textAlign = 'left';
   ctx.textBaseline = 'middle';
-  ctx.fillText(String(venueName || 'HACCP OK').toUpperCase().slice(0, 20), pad + 4, y);
+  ctx.fillText(String(venueName || 'HACCP OK').toUpperCase().slice(0, 22), pad + 4, headerY);
 
-  const tagTxt = String(areaTag || 'HACCP').toUpperCase().slice(0, 14);
-  ctx.font = `900 ${Math.round(12 * scale)}px Arial, Helvetica, sans-serif`;
-  const tagW = Math.min(130, ctx.measureText(tagTxt).width + 14);
-  const tagH = Math.round(22 * scale);
-  ctx.fillStyle = '#000000';
-  ctx.fillRect(w - pad - tagW - 2, y - tagH / 2, tagW, tagH);
+  ctx.textAlign = 'right';
+  ctx.fillText(String(areaTag || 'HACCP').toUpperCase().slice(0, 14), w - pad - 4, headerY);
+
+  const headerLineY = Math.round(30 * scale);
+  ctx.fillRect(pad, headerLineY, innerW, 1.5);
+
+  // 2. Riquadro inferiore su sfondo bianco (stesse dimensioni e font dei frigoriferi cucina)
+  const infoBoxH = Math.round(114 * scale);
+  const infoBoxY = h - pad - infoBoxH - 2;
   ctx.fillStyle = '#FFFFFF';
-  ctx.textAlign = 'center';
-  ctx.fillText(tagTxt, w - pad - tagW / 2 - 2, y + 1);
-
-  // Linea intestazione
-  y += Math.round(15 * scale);
-  ctx.fillStyle = '#000000';
-  ctx.fillRect(pad, y, innerW, 2);
-
-  // 2. Corpo centrale: Box Codice Grande (M1 / MB1) + Nome Mobile
-  const bodyTop = y + Math.round(16 * scale);
-  const footerH = Math.round(36 * scale);
-  const bodyH = (h - pad - footerH - 12) - bodyTop;
-
-  const codeStr = String(item.codice || 'M1').toUpperCase();
-  const codeBoxW = Math.round(Math.min(124, Math.max(94, codeStr.length * 34)));
-  const codeBoxH = Math.min(Math.round(92 * scale), bodyH);
-  const codeBoxY = bodyTop + Math.max(0, Math.round((bodyH - codeBoxH) / 2));
-
+  ctx.fillRect(pad, infoBoxY, innerW, infoBoxH);
   ctx.strokeStyle = '#000000';
-  ctx.lineWidth = 4;
-  ctx.strokeRect(pad + 4, codeBoxY, codeBoxW, codeBoxH);
+  ctx.lineWidth = 2.5;
+  ctx.strokeRect(pad, infoBoxY, innerW, infoBoxH);
 
+  // Didascalia compatta in cima al riquadro inferiore
   ctx.fillStyle = '#000000';
   ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  const codeFontPx = codeStr.length >= 4 ? Math.round(30 * scale) : Math.round(42 * scale);
-  ctx.font = `900 ${codeFontPx}px "Courier New", monospace`;
-  ctx.fillText(codeStr, pad + 4 + codeBoxW / 2, codeBoxY + codeBoxH / 2 + 2);
-
-  // Colonna destra: nome mobile
-  const rightX = pad + codeBoxW + 16;
-  const rightW = w - pad - rightX - 4;
-  ctx.textAlign = 'left';
   ctx.textBaseline = 'top';
-  ctx.font = `bold ${Math.round(12 * scale)}px Arial, Helvetica, sans-serif`;
-  ctx.fillText('PIANO / MOBILE:', rightX, codeBoxY);
+  ctx.font = `900 ${Math.round(13 * scale)}px Arial, Helvetica, sans-serif`;
+  ctx.fillText('PULIZIA OGNI 7 GIORNI', w / 2, infoBoxY + Math.round(7 * scale));
 
-  const nomeStr = String(item.nome || '').toUpperCase();
-  const nameFont = nomeStr.length > 26 ? Math.round(17 * scale) : Math.round(21 * scale);
-  ctx.font = `900 ${nameFont}px Arial, Helvetica, sans-serif`;
-  const nameLines = _wrapCanvasText(ctx, nomeStr, rightW, 3);
-  let ny = codeBoxY + Math.round(18 * scale);
-  nameLines.forEach(line => {
-    ctx.fillText(line, rightX, ny);
-    ny += nameFont + 3;
-  });
+  // Codice identificativo gigante (stessa scala 68px della temperatura frigoriferi)
+  const codeStr = String((item && item.codice) || 'M1').toUpperCase();
+  let codeFont = Math.round(68 * scale);
+  ctx.textBaseline = 'middle';
+  while (codeFont > Math.round(32 * scale)) {
+    ctx.font = `900 ${codeFont}px Arial, Helvetica, sans-serif`;
+    if (ctx.measureText(codeStr).width <= innerW - 16) break;
+    codeFont -= 3;
+  }
+  ctx.fillText(codeStr, w / 2, infoBoxY + Math.round(infoBoxH * 0.62));
 
-  // 3. Footer pulizia 7 giorni (testo nero su sfondo bianco con bordo nitido)
-  const footerY = h - pad - footerH;
-  ctx.fillStyle = '#FFFFFF';
-  ctx.fillRect(pad, footerY, innerW, footerH);
-  ctx.strokeStyle = '#000000';
-  ctx.lineWidth = 2;
-  ctx.strokeRect(pad, footerY, innerW, footerH);
+  // 3. Zona centrale: NOME MOBILE GRANDE (stessa scala 52px del nome frigorifero cucina)
+  const nameZoneTop = headerLineY + Math.round(6 * scale);
+  const nameZoneBottom = infoBoxY - Math.round(6 * scale);
+  const nameZoneH = Math.max(40, nameZoneBottom - nameZoneTop);
+  const nomeMobile = String((item && item.nome) || 'MOBILE HACCP').toUpperCase();
+
+  let nameFont = Math.round(52 * scale);
+  let nameLines = [nomeMobile];
+  const maxNameW = innerW - 10;
+
+  while (nameFont >= Math.round(24 * scale)) {
+    ctx.font = `900 ${nameFont}px Arial, Helvetica, sans-serif`;
+    const candidateLines = _wrapCanvasText(ctx, nomeMobile, maxNameW, 3);
+    const totalWords = nomeMobile.split(/\s+/).filter(Boolean).join(' ');
+    const wrappedWords = candidateLines.join(' ');
+    const lineStep = Math.round(nameFont * 1.08);
+    const totalH = candidateLines.length * lineStep;
+    const fitsWidth = candidateLines.every(l => ctx.measureText(l).width <= maxNameW);
+    const allWordsIncluded = wrappedWords.length >= totalWords.length - 1;
+
+    if (fitsWidth && allWordsIncluded && totalH <= nameZoneH) {
+      nameLines = candidateLines;
+      break;
+    }
+    nameFont -= 3;
+    nameLines = candidateLines;
+  }
+
   ctx.fillStyle = '#000000';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.font = `900 ${Math.round(13 * scale)}px Arial, Helvetica, sans-serif`;
-  ctx.fillText('PULIZIA OBBLIGATORIA OGNI 7 GIORNI', w / 2, footerY + footerH / 2 + 1);
+  ctx.font = `900 ${nameFont}px Arial, Helvetica, sans-serif`;
+  const lineStep = Math.round(nameFont * 1.08);
+  const blockH = nameLines.length * lineStep;
+  let cy = nameZoneTop + (nameZoneH - blockH) / 2 + lineStep / 2;
+  nameLines.forEach(line => {
+    ctx.fillText(line, w / 2, cy);
+    cy += lineStep;
+  });
 
   return canvas;
 }
@@ -751,33 +757,35 @@ function renderFryerLabelToCanvas(fryer, venueName, customCfg = null) {
   const topCaption = hasChange
     ? `CAMBIO OLIO: ${_formatFryerDateShort(fryer.ultimo_cambio_data)}`
     : `${capTxt}CONTROLLO OLIO HACCP`;
+  const nextDateFull = hasChange ? _computeNextFryerChangeDate(fryer.ultimo_cambio_data) : '';
+  const nextDateCompact = nextDateFull ? `${nextDateFull.slice(0, 6)}${nextDateFull.slice(8, 10)}` : '';
   const mainValue = hasChange
-    ? `SCAD: ${_computeNextFryerChangeDate(fryer.ultimo_cambio_data)}`
-    : 'CAMBIO OGNI 7 GG';
+    ? `SCAD ${nextDateCompact}`
+    : 'OGNI 7 GG';
 
   ctx.fillStyle = '#000000';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'top';
-  ctx.font = `900 ${Math.round(15 * scale)}px Arial, Helvetica, sans-serif`;
-  ctx.fillText(topCaption, w / 2, infoBoxY + Math.round(10 * scale));
+  ctx.font = `900 ${Math.round(13 * scale)}px Arial, Helvetica, sans-serif`;
+  ctx.fillText(topCaption, w / 2, infoBoxY + Math.round(7 * scale));
 
-  // Valore principale grande auto-fit in larghezza
-  let valFont = Math.round(40 * scale);
+  // Valore principale gigante (stessa scala 68px dei frigoriferi cucina con auto-fit)
+  let valFont = Math.round(68 * scale);
   ctx.textBaseline = 'middle';
-  while (valFont > Math.round(22 * scale)) {
+  while (valFont > Math.round(28 * scale)) {
     ctx.font = `900 ${valFont}px Arial, Helvetica, sans-serif`;
     if (ctx.measureText(mainValue).width <= innerW - 14) break;
-    valFont -= 2;
+    valFont -= 3;
   }
-  ctx.fillText(mainValue, w / 2, infoBoxY + Math.round(infoBoxH * 0.65));
+  ctx.fillText(mainValue, w / 2, infoBoxY + Math.round(infoBoxH * 0.62));
 
-  // 3. Zona centrale: NOME FRIGGITRICE GRANDE (auto-fit su 1-3 righe centrato)
+  // 3. Zona centrale: NOME FRIGGITRICE GRANDE (stessa scala 52px dei frigoriferi cucina)
   const nameZoneTop = headerLineY + Math.round(6 * scale);
   const nameZoneBottom = infoBoxY - Math.round(6 * scale);
   const nameZoneH = Math.max(40, nameZoneBottom - nameZoneTop);
   const nomeFryer = String((fryer && (fryer.nome_friggitrice || fryer.nome)) || 'FRIGGITRICE').toUpperCase();
 
-  let nameFont = Math.round(50 * scale);
+  let nameFont = Math.round(52 * scale);
   let nameLines = [nomeFryer];
   const maxNameW = innerW - 10;
 

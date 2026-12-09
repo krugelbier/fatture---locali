@@ -3347,7 +3347,9 @@ async function renderAndPrintFryerLabels(items, forceBrowserPrint = false) {
     const hasChange = Boolean(f.ultimo_cambio_data);
     const capTxt = f.capacita_litri ? `VASCA ${f.capacita_litri}L • ` : '';
     const topCaption = hasChange ? `CAMBIO OLIO: ${fmtDateIt(f.ultimo_cambio_data)}` : `${capTxt}CONTROLLO OLIO HACCP`;
-    const mainVal = hasChange ? `SCAD: ${nextDateIt(f.ultimo_cambio_data)}` : 'CAMBIO OGNI 7 GG';
+    const nextFull = hasChange ? nextDateIt(f.ultimo_cambio_data) : '';
+    const nextCompact = nextFull ? `${nextFull.slice(0, 6)}${nextFull.slice(8, 10)}` : '';
+    const mainVal = hasChange ? `SCAD ${nextCompact}` : 'OGNI 7 GG';
 
     const div = document.createElement('div');
     div.className = 'haccp-printable-single-label';
@@ -3376,8 +3378,8 @@ async function renderAndPrintFryerLabels(items, forceBrowserPrint = false) {
         </div>
       </div>
       <div style="border: 1.8px solid #000; background: #fff; color: #000; padding: 0.8mm 1.5mm; text-align: center;">
-        <div style="font-size: 6.5pt; font-weight: 900; text-transform: uppercase;">${escapeHtml(topCaption)}</div>
-        <div style="font-size: 14pt; font-weight: 900; line-height: 1.15; margin-top: 0.5mm;">${escapeHtml(mainVal)}</div>
+        <div style="font-size: 5.8pt; font-weight: 900; text-transform: uppercase;">${escapeHtml(topCaption)}</div>
+        <div style="font-size: 18pt; font-weight: 900; line-height: 1.05; margin-top: 0.3mm;">${escapeHtml(mainVal)}</div>
       </div>
     `;
     wrapper.appendChild(div);
@@ -5475,7 +5477,7 @@ async function renderAndPrintFurnitureLabels(items, areaTag = 'HACCP', forceBrow
     div.className = 'haccp-printable-single-label';
     div.style.width = `${wMm}mm`;
     div.style.height = `${hMm}mm`;
-    div.style.border = '2px solid #000';
+    div.style.border = '1.5px solid #000';
     div.style.padding = '2mm 2.5mm';
     div.style.fontFamily = '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif';
     div.style.boxSizing = 'border-box';
@@ -5488,25 +5490,18 @@ async function renderAndPrintFurnitureLabels(items, areaTag = 'HACCP', forceBrow
     div.style.overflow = 'hidden';
 
     div.innerHTML = `
-      <div>
-        <div style="font-size: 6.5pt; font-weight: 800; text-transform: uppercase; border-bottom: 1.5px solid #000; padding-bottom: 0.6mm; display: flex; justify-content: space-between; align-items: center;">
-          <span style="letter-spacing: 0.3px;">${escapeHtml(venueName)}</span>
-          <span style="background: #000; color: #fff; font-size: 6pt; font-weight: 900; padding: 0.4mm 1.2mm;">${escapeHtml(areaTag)}</span>
-        </div>
-        <div style="display: flex; align-items: center; gap: 2.5mm; margin-top: 2mm;">
-          <div style="font-size: 20pt; font-family: monospace; font-weight: 900; border: 2px solid #000; padding: 0.6mm 2mm; line-height: 1; text-align: center; min-width: 13mm;">
-            ${escapeHtml(f.codice)}
-          </div>
-          <div style="flex: 1; min-width: 0;">
-            <div style="font-size: 6pt; font-weight: bold; text-transform: uppercase; color: #333;">PIANO / MOBILE:</div>
-            <div style="font-size: 9.5pt; font-weight: 900; text-transform: uppercase; line-height: 1.12; word-break: break-word;">
-              ${escapeHtml(f.nome)}
-            </div>
-          </div>
+      <div style="font-size: 5.5pt; font-weight: 900; text-transform: uppercase; border-bottom: 1px solid #000; padding-bottom: 0.4mm; display: flex; justify-content: space-between; align-items: center;">
+        <span>${escapeHtml(venueName)}</span>
+        <span>${escapeHtml(areaTag)}</span>
+      </div>
+      <div style="flex: 1; display: flex; align-items: center; justify-content: center; text-align: center; padding: 0.8mm 0;">
+        <div style="font-size: 16pt; font-weight: 900; text-transform: uppercase; line-height: 1.05; word-break: break-word;">
+          ${escapeHtml(f.nome || 'MOBILE HACCP')}
         </div>
       </div>
-      <div style="background: #000; color: #fff; padding: 0.8mm 1.5mm; text-align: center; font-size: 6.8pt; font-weight: 900; text-transform: uppercase;">
-        PULIZIA OBBLIGATORIA OGNI 7 GIORNI
+      <div style="border: 1.8px solid #000; background: #fff; color: #000; padding: 0.8mm 1.5mm; text-align: center;">
+        <div style="font-size: 5.8pt; font-weight: 900; text-transform: uppercase;">PULIZIA OGNI 7 GIORNI</div>
+        <div style="font-size: 24pt; font-weight: 900; line-height: 1.05;">${escapeHtml(f.codice || 'M1')}</div>
       </div>
     `;
     wrapper.appendChild(div);
