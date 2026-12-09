@@ -234,6 +234,11 @@ def init_db():
         nome_completo TEXT NOT NULL,
         is_admin INTEGER DEFAULT 0,
         is_active INTEGER DEFAULT 1,
+        privacy_accepted INTEGER DEFAULT 0,
+        privacy_accepted_at TEXT,
+        privacy_version TEXT,
+        privacy_accepted_ip TEXT,
+        privacy_text_snapshot TEXT,
         created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
     );
     """)
@@ -589,12 +594,22 @@ def init_db():
     except Exception as e:
         print(f"[Init DB] Nota migrazione area haccp_mobili: {e}")
 
-    # Migrazione dinamica colonna password_plain su utenti (visibile solo all'amministratore in Gestione Utenti)
+    # Migrazione dinamica colonne utenti (password_plain + tracciamento conferma informativa privacy)
     try:
         cursor.execute("PRAGMA table_info(utenti)")
         cols_utenti = [r["name"] for r in cursor.fetchall()]
         if "password_plain" not in cols_utenti:
             cursor.execute("ALTER TABLE utenti ADD COLUMN password_plain TEXT")
+        if "privacy_accepted" not in cols_utenti:
+            cursor.execute("ALTER TABLE utenti ADD COLUMN privacy_accepted INTEGER DEFAULT 0")
+        if "privacy_accepted_at" not in cols_utenti:
+            cursor.execute("ALTER TABLE utenti ADD COLUMN privacy_accepted_at TEXT")
+        if "privacy_version" not in cols_utenti:
+            cursor.execute("ALTER TABLE utenti ADD COLUMN privacy_version TEXT")
+        if "privacy_accepted_ip" not in cols_utenti:
+            cursor.execute("ALTER TABLE utenti ADD COLUMN privacy_accepted_ip TEXT")
+        if "privacy_text_snapshot" not in cols_utenti:
+            cursor.execute("ALTER TABLE utenti ADD COLUMN privacy_text_snapshot TEXT")
         # Valorizza eventuali account predefiniti se ancora con password standard
         for def_user, def_pw in [("admin", "admin"), ("cucina.lavis", "cucina")]:
             cursor.execute("SELECT id, password_hash, salt, password_plain FROM utenti WHERE username = ?", (def_user,))
@@ -604,7 +619,7 @@ def init_db():
                     cursor.execute("UPDATE utenti SET password_plain = ? WHERE id = ?", (def_pw, urow["id"]))
         conn.commit()
     except Exception as e:
-        print(f"[Init DB] Nota migrazione password_plain utenti: {e}")
+        print(f"[Init DB] Nota migrazione colonne utenti: {e}")
 
     # Tabella tracciamento migrazioni di sistema
     try:

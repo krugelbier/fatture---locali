@@ -247,7 +247,10 @@ def get_current_user_from_token(conn: sqlite3.Connection, token: str) -> Optiona
     cursor = conn.cursor()
     now_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
     cursor.execute("""
-        SELECT u.id, u.username, u.nome_completo, u.is_admin, u.is_active, s.expires_at
+        SELECT u.id, u.username, u.nome_completo, u.is_admin, u.is_active,
+               COALESCE(u.privacy_accepted, 0) AS privacy_accepted,
+               u.privacy_accepted_at, u.privacy_version,
+               s.expires_at
         FROM sessioni s
         JOIN utenti u ON s.utente_id = u.id
         WHERE s.token = ? AND s.expires_at > ?
@@ -259,6 +262,7 @@ def get_current_user_from_token(conn: sqlite3.Connection, token: str) -> Optiona
     user = dict(user_row)
     user["is_admin"] = bool(user.get("is_admin"))
     user["is_active"] = bool(user.get("is_active"))
+    user["privacy_accepted"] = bool(user.get("privacy_accepted"))
     user["full_name"] = user.get("nome_completo")
 
     if not user.get("is_active"):

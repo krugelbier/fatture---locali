@@ -368,19 +368,50 @@ function hideAllScreens() {
 function showLoginScreen() {
   stopSessionTimeoutMonitor();
   hideAllScreens();
+  const privModal = document.getElementById('modal-privacy-consent');
+  if (privModal) {
+    privModal.classList.add('hidden');
+    privModal.style.display = 'none';
+  }
   document.getElementById('screen-login').classList.remove('hidden');
   document.getElementById('login-username').value = '';
-  document.getElementById('login-password').value = '';
+  const pwInput = document.getElementById('login-password');
+  if (pwInput) {
+    pwInput.value = '';
+    pwInput.classList.add('login-pw-masked');
+    pwInput.type = 'text';
+  }
   document.getElementById('login-error-msg').classList.add('hidden');
   lucide.createIcons();
 }
 
+function handleLoginInputKeydown(event) {
+  if (event && event.key === 'Enter') {
+    event.preventDefault();
+    handleLoginSubmit(event);
+  }
+}
+
+function toggleLoginPasswordVisibility() {
+  const pwInput = document.getElementById('login-password');
+  if (!pwInput) return;
+  pwInput.classList.toggle('login-pw-masked');
+}
+
 async function handleLoginSubmit(event) {
-  event.preventDefault();
-  const username = document.getElementById('login-username').value.trim();
-  const password = document.getElementById('login-password').value;
+  if (event && event.preventDefault) event.preventDefault();
+  const usernameEl = document.getElementById('login-username');
+  const passwordEl = document.getElementById('login-password');
+  const username = (usernameEl ? usernameEl.value : '').trim();
+  const password = passwordEl ? passwordEl.value : '';
   const errBox = document.getElementById('login-error-msg');
   const btn = document.getElementById('btn-login-submit');
+
+  if (!username || !password) {
+    errBox.textContent = 'Inserisci nome utente e password per accedere.';
+    errBox.classList.remove('hidden');
+    return;
+  }
 
   errBox.classList.add('hidden');
   btn.disabled = true;
@@ -400,11 +431,23 @@ async function handleLoginSubmit(event) {
       return;
     }
 
+    // Svuota subito i campi login prima del cambio vista per non attivare prompt del browser
+    if (usernameEl) usernameEl.value = '';
+    if (passwordEl) {
+      passwordEl.value = '';
+      passwordEl.classList.add('login-pw-masked');
+    }
+
     authToken = data.session_token;
     localStorage.setItem('fl_auth_token', authToken);
     currentUser = data.user;
 
     startSessionTimeoutMonitor(true);
+    if (currentUser && !currentUser.is_admin && !currentUser.privacy_accepted) {
+      await openPrivacyConsentModal();
+      return;
+    }
+
     showToast(`Benvenuto, ${currentUser.full_name || currentUser.username}!`);
     navigateToChooseVenue();
   } catch (err) {
@@ -414,6 +457,115 @@ async function handleLoginSubmit(event) {
     btn.disabled = false;
     btn.innerHTML = '<span>Accedi alla Suite</span><i data-lucide="arrow-right" class="w-4 h-4"></i>';
     if (typeof lucide !== 'undefined' && lucide.createIcons) lucide.createIcons();
+  }
+}
+
+// ----------------------------------------------------
+// INFORMATIVA PRIVACY AL PRIMO ACCESSO (GDPR)
+// ----------------------------------------------------
+let cachedPrivacyPolicy = null;
+
+async function fetchPrivacyPolicyData() {
+  if (cachedPrivacyPolicy) return cachedPrivacyPolicy;
+  const res = await fetch('/api/auth/privacy-policy');
+  if (!res.ok) throw new Error('Impossibile caricare l\'informativa sulla privacy.');
+  cachedPrivacyPolicy = await res.json();
+  return cachedPrivacyPolicy;
+}
+
+async function openPrivacyConsentModal() {
+  hideAllScreens();
+  const modal = document.getElementById('modal-privacy-consent');
+  if (!modal) return;
+
+  const userLabel = document.getElementById('privacy-consent-user-label');
+  if (userLabel && currentUser) {
+    userLabel.textContent = `${currentUser.full_name || currentUser.username} (@${currentUser.username})`;
+  }
+  const chk = document.getElementById('chk-accept-privacy');
+  if (chk) chk.checked = false;
+  const errEl = document.getElementById('privacy-consent-error');
+  if (errEl) {
+    errEl.textContent = '';
+    errEl.classList.add('hidden');
+  }
+  updatePrivacyConfirmButton();
+
+  modal.classList.remove('hidden');
+  modal.style.display = 'flex';
+  if (typeof lucide !== 'undefined' && lucide.createIcons) lucide.createIcons();
+
+  try {
+    const policy = await fetchPrivacyPolicyData();
+    const titleEl = document.getElementById('privacy-consent-title');
+    const verEl = document.getElementById('privacy-consent-version');
+    const textEl = document.getElementById('privacy-consent-text');
+    const declEl = document.getElementById('privacy-consent-declaration');
+    if (titleEl && policy.title) titleEl.textContent = policy.title;
+    if (verEl && policy.version) verEl.textContent = policy.version;
+    if (textEl && policy.text) textEl.textContent = policy.text;
+    if (declEl && policy.declaration) declEl.textContent = policy.declaration;
+  } catch (err) {
+    const textEl = document.getElementById('privacy-consent-text');
+    if (textEl) textEl.textContent = 'Errore nel caricamento del testo informativa. Riprova a ricaricare la pagina.';
+  }
+}
+
+function updatePrivacyConfirmButton() {
+  const chk = document.getElementById('chk-accept-privacy');
+  const btn = document.getElementById('btn-confirm-privacy');
+  if (btn) {
+    btn.disabled = !(chk && chk.checked);
+  }
+}
+
+async function submitPrivacyAcceptance() {
+  const chk = document.getElementById('chk-accept-privacy');
+  const errEl = document.getElementById('privacy-consent-error');
+  const btn = document.getElementById('btn-confirm-privacy');
+
+  if (!chk || !chk.checked) {
+    if (errEl) {
+      errEl.textContent = 'Devi spuntare la casella di conferma sull\'informativa privacy per procedere.';
+      errEl.classList.remove('hidden');
+    }
+    return;
+  }
+
+  if (errEl) errEl.classList.add('hidden');
+  if (btn) btn.disabled = true;
+
+  try {
+    const res = await authFetch('/api/auth/accept-privacy', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ accepted: true })
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      throw new Error(data.detail || 'Impossibile salvare la conferma privacy.');
+    }
+
+    if (currentUser) {
+      currentUser.privacy_accepted = true;
+      currentUser.privacy_accepted_at = data.privacy_accepted_at;
+      currentUser.privacy_version = data.privacy_version;
+    }
+
+    const modal = document.getElementById('modal-privacy-consent');
+    if (modal) {
+      modal.classList.add('hidden');
+      modal.style.display = 'none';
+    }
+
+    showToast('Informativa sulla privacy confermata e archiviata. Benvenuto!', 'success');
+    navigateToChooseVenue();
+  } catch (err) {
+    if (errEl) {
+      errEl.textContent = err.message || 'Errore durante la registrazione della conferma privacy.';
+      errEl.classList.remove('hidden');
+    }
+    updatePrivacyConfirmButton();
   }
 }
 
@@ -466,6 +618,10 @@ async function handleLogout(isAutoTimeout = false) {
 function navigateToChooseVenue() {
   if (!currentUser) {
     showLoginScreen();
+    return;
+  }
+  if (!currentUser.is_admin && !currentUser.privacy_accepted) {
+    openPrivacyConsentModal();
     return;
   }
 
@@ -6148,6 +6304,31 @@ function renderUsersTable() {
          </div>`
       : `<span class="text-[11px] text-slate-400 italic" title="Password salvata in formato cifrato prima dell'aggiornamento: sarà visibile al prossimo accesso dell'utente oppure reimpostandola da Modifica">Non ancora registrata in chiaro</span>`;
 
+    let privacyCellHtml = '';
+    if (u.privacy_accepted) {
+      const dtFmt = u.privacy_accepted_at ? formatDisplayDateTime(u.privacy_accepted_at) : '';
+      privacyCellHtml = `
+        <div class="flex flex-col items-start gap-1">
+          <span class="inline-flex items-center space-x-1 px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-200">
+            <span>✅ Confermata</span>
+          </span>
+          ${dtFmt ? `<span class="text-[10px] font-mono text-slate-500">${escapeHtml(dtFmt)}</span>` : ''}
+          <button type="button" onclick="openUserPrivacyRecordModal(${u.id})" class="px-2 py-0.5 rounded text-[10px] font-bold text-indigo-700 bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 cursor-pointer inline-flex items-center space-x-1">
+            <i data-lucide="file-text" class="w-3 h-3"></i>
+            <span>Apri Informativa</span>
+          </button>
+        </div>
+      `;
+    } else if (u.is_admin) {
+      privacyCellHtml = `
+        <span class="px-2 py-0.5 rounded text-[10px] font-semibold bg-slate-100 text-slate-600 border border-slate-200">Titolare (Admin)</span>
+      `;
+    } else {
+      privacyCellHtml = `
+        <span class="inline-flex items-center px-2 py-0.5 rounded text-[10px] font-bold bg-amber-50 text-amber-800 border border-amber-200">⏳ In attesa (1° accesso)</span>
+      `;
+    }
+
     tr.innerHTML = `
       <td class="py-2.5 px-3 font-mono font-bold text-slate-900">${escapeHtml(u.username)}</td>
       <td class="py-2.5 px-3 font-semibold text-slate-800">${escapeHtml(u.full_name)}</td>
@@ -6156,6 +6337,7 @@ function renderUsersTable() {
         ${u.is_admin ? '<span class="px-2 py-0.5 rounded text-[10px] font-bold bg-purple-100 text-purple-800">Amministratore</span>' : '<span class="text-slate-600">Standard</span>'}
       </td>
       <td class="py-2.5 px-3">${sediHtml}</td>
+      <td class="py-2.5 px-3">${privacyCellHtml}</td>
       <td class="py-2.5 px-3 text-center">${statusBadge}</td>
       <td class="py-2.5 px-3 text-right">
         <div class="inline-flex items-center space-x-1">
@@ -6503,6 +6685,192 @@ async function deleteUserAccount(userId, username) {
     console.error('Errore eliminazione account:', err);
     showToast(err.message || 'Errore durante l\'eliminazione dell\'account.', 'error');
   }
+}
+
+let activePrivacyArchiveRecord = null;
+
+async function openUserPrivacyRecordModal(userId) {
+  const bodyEl = document.getElementById('privacy-archive-modal-body');
+  const titleEl = document.getElementById('privacy-archive-modal-title');
+  const printBtn = document.getElementById('btn-print-privacy-archive');
+  if (!bodyEl) return;
+
+  activePrivacyArchiveRecord = null;
+  if (titleEl) titleEl.textContent = 'Informativa sulla Privacy Conservata';
+  if (printBtn) printBtn.classList.remove('hidden');
+  bodyEl.innerHTML = `<div class="p-8 text-center text-xs text-slate-400">Caricamento ricevuta privacy...</div>`;
+  openModal('modal-privacy-archive');
+
+  try {
+    const res = await authFetch(`/api/users/${userId}/privacy`);
+    const rec = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      throw new Error(rec.detail || 'Impossibile caricare i dati privacy dell\'utente.');
+    }
+    activePrivacyArchiveRecord = rec;
+    if (titleEl) {
+      titleEl.textContent = `Informativa Privacy – ${rec.full_name || rec.username}`;
+    }
+
+    const acceptedDateStr = rec.privacy_accepted_at ? formatDisplayDateTime(rec.privacy_accepted_at) : '--';
+    const statusBanner = rec.privacy_accepted
+      ? `<div class="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-900 flex items-start space-x-2.5">
+           <i data-lucide="check-circle-2" class="w-5 h-5 text-emerald-600 flex-shrink-0 mt-0.5"></i>
+           <div class="text-xs leading-relaxed">
+             <strong class="block text-emerald-900">Conferma registrata e archiviata correttamente</strong>
+             <span>L'utente ha confermato la presa visione dell'informativa il <strong class="font-mono">${escapeHtml(acceptedDateStr)}</strong>.</span>
+           </div>
+         </div>`
+      : `<div class="p-3.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 flex items-start space-x-2.5">
+           <i data-lucide="clock" class="w-5 h-5 text-amber-600 flex-shrink-0 mt-0.5"></i>
+           <div class="text-xs leading-relaxed">
+             <strong class="block">In attesa di conferma</strong>
+             <span>L'utente non ha ancora effettuato il primo accesso per confermare questa informativa.</span>
+           </div>
+         </div>`;
+
+    bodyEl.innerHTML = `
+      ${statusBanner}
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs bg-slate-50 p-3.5 rounded-xl border border-slate-200">
+        <div>
+          <span class="text-[10px] font-bold uppercase text-slate-400 block">Utente / Operatore</span>
+          <strong class="text-slate-900">${escapeHtml(rec.full_name || rec.username)}</strong>
+          <span class="font-mono text-slate-500">(@${escapeHtml(rec.username)})</span>
+        </div>
+        <div>
+          <span class="text-[10px] font-bold uppercase text-slate-400 block">Data e Ora Conferma</span>
+          <strong class="font-mono text-slate-900">${escapeHtml(acceptedDateStr)}</strong>
+        </div>
+        <div>
+          <span class="text-[10px] font-bold uppercase text-slate-400 block">Versione Informativa</span>
+          <strong class="font-mono text-slate-800">${escapeHtml(rec.privacy_version || '--')}</strong>
+        </div>
+        <div>
+          <span class="text-[10px] font-bold uppercase text-slate-400 block">Indirizzo IP Registrazione</span>
+          <strong class="font-mono text-slate-800">${escapeHtml(rec.privacy_accepted_ip || 'Non rilevato')}</strong>
+        </div>
+      </div>
+
+      ${rec.privacy_accepted ? `
+        <div class="p-3 rounded-xl bg-indigo-50/70 border border-indigo-200 text-xs text-indigo-950">
+          <span class="text-[10px] font-black uppercase tracking-wider text-indigo-700 block mb-1">☑ Dichiarazione spuntata dall'utente</span>
+          <p class="italic leading-relaxed">"${escapeHtml(rec.declaration || '')}"</p>
+        </div>
+      ` : ''}
+
+      <div>
+        <span class="text-[11px] font-bold uppercase tracking-wider text-slate-500 block mb-1.5">Testo integrale dell'informativa conservata</span>
+        <div class="p-4 rounded-xl bg-white border border-slate-200 text-xs text-slate-700 leading-relaxed whitespace-pre-line max-h-[38vh] overflow-y-auto select-text">
+          ${escapeHtml(rec.policy_text || '')}
+        </div>
+      </div>
+    `;
+    if (typeof lucide !== 'undefined' && lucide.createIcons) lucide.createIcons();
+  } catch (err) {
+    bodyEl.innerHTML = `<div class="p-6 text-center text-xs text-rose-600 font-semibold">${escapeHtml(err.message || 'Errore nel caricamento.')}</div>`;
+  }
+}
+
+async function openCurrentPrivacyPolicyPreview() {
+  const bodyEl = document.getElementById('privacy-archive-modal-body');
+  const titleEl = document.getElementById('privacy-archive-modal-title');
+  const printBtn = document.getElementById('btn-print-privacy-archive');
+  if (!bodyEl) return;
+
+  activePrivacyArchiveRecord = null;
+  if (titleEl) titleEl.textContent = 'Testo Ufficiale Informativa Privacy (GDPR)';
+  if (printBtn) printBtn.classList.remove('hidden');
+  bodyEl.innerHTML = `<div class="p-8 text-center text-xs text-slate-400">Caricamento informativa...</div>`;
+  openModal('modal-privacy-archive');
+
+  try {
+    const policy = await fetchPrivacyPolicyData();
+    activePrivacyArchiveRecord = {
+      is_preview: true,
+      title: policy.title,
+      privacy_version: policy.version,
+      declaration: policy.declaration,
+      policy_text: policy.text
+    };
+    bodyEl.innerHTML = `
+      <div class="p-3.5 rounded-xl bg-slate-50 border border-slate-200 text-xs text-slate-700 flex items-center justify-between gap-2">
+        <span>Testo mostrato obbligatoriamente a ogni utente al primo accesso.</span>
+        <span class="font-mono font-bold px-2 py-0.5 rounded bg-white border border-slate-300 text-slate-800">${escapeHtml(policy.version || '')}</span>
+      </div>
+      <div class="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-950">
+        <span class="text-[10px] font-black uppercase tracking-wider text-emerald-700 block mb-1">Casella di conferma obbligatoria</span>
+        <p class="font-semibold leading-relaxed">☑ ${escapeHtml(policy.declaration || '')}</p>
+      </div>
+      <div class="p-4 rounded-xl bg-white border border-slate-200 text-xs text-slate-700 leading-relaxed whitespace-pre-line max-h-[45vh] overflow-y-auto select-text">
+        ${escapeHtml(policy.text || '')}
+      </div>
+    `;
+  } catch (err) {
+    bodyEl.innerHTML = `<div class="p-6 text-center text-xs text-rose-600 font-semibold">${escapeHtml(err.message || 'Errore nel caricamento.')}</div>`;
+  }
+}
+
+function printPrivacyArchiveRecord() {
+  if (!activePrivacyArchiveRecord) return;
+  const r = activePrivacyArchiveRecord;
+  const acceptedDateStr = r.privacy_accepted_at ? formatDisplayDateTime(r.privacy_accepted_at) : 'Non ancora confermata';
+  const win = window.open('', '_blank', 'width=820,height=900');
+  if (!win) {
+    showToast('Consenti i popup nel browser per stampare o salvare in PDF l\'informativa.', 'warning');
+    return;
+  }
+  const metaHtml = r.is_preview
+    ? `<p><strong>Documento:</strong> Testo ufficiale informativa privacy &bull; <strong>Versione:</strong> ${escapeHtml(r.privacy_version || '')}</p>`
+    : `
+      <table style="width:100%;border-collapse:collapse;margin:14px 0;font-size:12px;">
+        <tr>
+          <td style="padding:8px;border:1px solid #cbd5e1;background:#f8fafc;width:32%;"><strong>Utente / Operatore</strong></td>
+          <td style="padding:8px;border:1px solid #cbd5e1;">${escapeHtml(r.full_name || r.username)} (@${escapeHtml(r.username)})</td>
+        </tr>
+        <tr>
+          <td style="padding:8px;border:1px solid #cbd5e1;background:#f8fafc;"><strong>Stato Conferma</strong></td>
+          <td style="padding:8px;border:1px solid #cbd5e1;">${r.privacy_accepted ? 'CONFERMATA' : 'IN ATTESA'}</td>
+        </tr>
+        <tr>
+          <td style="padding:8px;border:1px solid #cbd5e1;background:#f8fafc;"><strong>Data e Ora Conferma</strong></td>
+          <td style="padding:8px;border:1px solid #cbd5e1;">${escapeHtml(acceptedDateStr)}</td>
+        </tr>
+        <tr>
+          <td style="padding:8px;border:1px solid #cbd5e1;background:#f8fafc;"><strong>Versione Informativa</strong></td>
+          <td style="padding:8px;border:1px solid #cbd5e1;">${escapeHtml(r.privacy_version || '')}</td>
+        </tr>
+        <tr>
+          <td style="padding:8px;border:1px solid #cbd5e1;background:#f8fafc;"><strong>Indirizzo IP</strong></td>
+          <td style="padding:8px;border:1px solid #cbd5e1;">${escapeHtml(r.privacy_accepted_ip || 'Non rilevato')}</td>
+        </tr>
+      </table>
+      <div style="padding:10px 12px;border:1px solid #10b981;background:#ecfdf5;border-radius:8px;font-size:12px;margin-bottom:14px;">
+        <strong>Dichiarazione confermata:</strong><br/>
+        [X] ${escapeHtml(r.declaration || '')}
+      </div>
+    `;
+
+  win.document.write(`<!DOCTYPE html>
+<html lang="it">
+<head>
+  <meta charset="UTF-8">
+  <title>Informativa Privacy - ${escapeHtml(r.full_name || r.username || 'GDPR')}</title>
+  <style>
+    body { font-family: Arial, Helvetica, sans-serif; color: #0f172a; padding: 28px; line-height: 1.5; }
+    h1 { font-size: 18px; margin: 0 0 4px 0; }
+    .sub { font-size: 12px; color: #475569; margin: 0 0 16px 0; }
+    pre { font-family: Arial, Helvetica, sans-serif; white-space: pre-wrap; font-size: 12px; background: #ffffff; border: 1px solid #cbd5e1; padding: 14px; border-radius: 8px; }
+  </style>
+</head>
+<body>
+  <h1>${escapeHtml(r.title || 'Informativa sul Trattamento dei Dati Personali (GDPR)')}</h1>
+  <p class="sub">Krügel – Lavis &amp; Cafè L’Incontro – Pergine &bull; P.IVA 02562290227</p>
+  ${metaHtml}
+  <pre>${escapeHtml(r.policy_text || '')}</pre>
+  <script>window.onload = function(){ window.print(); };</script>
+</body>
+</html>`);
+  win.document.close();
 }
 
 // ==========================================

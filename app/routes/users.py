@@ -6,6 +6,12 @@ from typing import List, Dict, Optional, Any, Union
 from app.database import get_db, ALL_PERMISSIONS
 from app.routes.auth import get_current_user
 from app.services.auth_service import hash_password, revoke_all_user_sessions, get_italy_now, close_expired_non_admin_sessions
+from app.services.privacy_policy import (
+    PRIVACY_POLICY_VERSION,
+    PRIVACY_POLICY_TITLE,
+    PRIVACY_CONSENT_DECLARATION,
+    PRIVACY_POLICY_TEXT,
+)
 
 router = APIRouter(prefix="/api/users", tags=["Gestione Utenti"])
 
@@ -256,7 +262,10 @@ def list_users(_: dict = Depends(require_admin)):
     conn = get_db()
     cursor = conn.cursor()
     cursor.execute("""
-        SELECT id, username, nome_completo, password_plain, is_admin, is_active, created_at
+        SELECT id, username, nome_completo, password_plain, is_admin, is_active,
+               COALESCE(privacy_accepted, 0) AS privacy_accepted,
+               privacy_accepted_at, privacy_version, privacy_accepted_ip,
+               created_at
         FROM utenti
         ORDER BY is_admin DESC, username ASC
     """)
@@ -265,6 +274,7 @@ def list_users(_: dict = Depends(require_admin)):
         u = dict(r)
         u["is_admin"] = bool(u.get("is_admin"))
         u["is_active"] = bool(u.get("is_active"))
+        u["privacy_accepted"] = bool(u.get("privacy_accepted"))
         u["full_name"] = u.get("nome_completo")
         u["password_visible"] = u.pop("password_plain", None)
 
@@ -467,3 +477,39 @@ def toggle_user_active(user_id: int, _: dict = Depends(require_admin)):
     conn.close()
     stato_msg = "attivato" if new_state == 1 else "disattivato (e disconnesso da tutte le sessioni)"
     return {"success": True, "is_active": bool(new_state), "message": f"Utente {existing['username']} {stato_msg}."}
+
+
+@router.get("/{user_id}/privacy")
+def get_user_privacy_record(user_id: int, _: dict = Depends(require_admin)):
+    """Restituisce l'informativa sulla privacy archiviata e la ricevuta di conferma per l'utente (Solo Admin)."""
+    conn = get_db()
+    cursor = conn.cursor()
+    cursor.execute("""
+        SELECT id, username, nome_completo, is_admin,
+               COALESCE(privacy_accepted, 0) AS privacy_accepted,
+               privacy_accepted_at, privacy_version, privacy_accepted_ip,
+               privacy_text_snapshot, created_at
+        FROM utenti
+        WHERE id = ?
+    """, (user_id,))
+    row = cursor.fetchone()
+    conn.close()
+    if not row:
+        raise HTTPException(status_code=404, detail="Utente non trovato.")
+
+    u = dict(row)
+    accepted = bool(u.get("privacy_accepted"))
+    return {
+        "user_id": u["id"],
+        "username": u["username"],
+        "full_name": u["nome_completo"],
+        "is_admin": bool(u.get("is_admin")),
+        "privacy_accepted": accepted,
+        "privacy_accepted_at": u.get("privacy_accepted_at"),
+        "privacy_version": u.get("privacy_version") or PRIVACY_POLICY_VERSION,
+        "privacy_accepted_ip": u.get("privacy_accepted_ip"),
+        "title": PRIVACY_POLICY_TITLE,
+        "declaration": PRIVACY_CONSENT_DECLARATION,
+        "policy_text": u.get("privacy_text_snapshot") or PRIVACY_POLICY_TEXT,
+        "current_version": PRIVACY_POLICY_VERSION,
+    }

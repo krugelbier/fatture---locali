@@ -103,6 +103,11 @@
     .brand-card-accent {
       border-top: 3px solid #F5C542;
     }
+    /* Mascheramento campo password senza type="password" per evitare il popup Chrome "Modifica password" */
+    .login-pw-masked {
+      -webkit-text-security: disc;
+      text-security: disc;
+    }
 
     /* Stile per banner avvisi scaduti HACCP con pulsazione lenta */
     @keyframes alertPulseSlow {
@@ -214,11 +219,12 @@
 
     <div class="mt-7 sm:mx-auto sm:w-full sm:max-w-md px-4">
       <div class="bg-white py-8 px-6 shadow-2xl rounded-2xl sm:px-10 text-slate-800 border border-amber-400/30 brand-card-accent">
-        <form onsubmit="handleLoginSubmit(event)" class="space-y-5">
+        <div id="login-form-container" class="space-y-5" role="region" aria-label="Accesso piattaforma">
           <div>
             <label for="login-username" class="block text-sm font-bold text-slate-800">Nome utente</label>
             <div class="mt-1.5 relative">
-              <input id="login-username" type="text" autocomplete="username" required placeholder="Inserisci nome utente"
+              <input id="login-username" name="op_uid_field" type="text" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" data-lpignore="true" data-1p-ignore="true" required placeholder="Inserisci nome utente"
+                onkeydown="handleLoginInputKeydown(event)"
                 class="w-full text-base sm:text-sm px-4 py-3 rounded-xl border border-slate-300 bg-slate-50/50 focus:bg-white focus:ring-2 focus:ring-amber-400 focus:border-amber-500 outline-none transition-all">
             </div>
           </div>
@@ -226,21 +232,25 @@
           <div>
             <label for="login-password" class="block text-sm font-bold text-slate-800">Password</label>
             <div class="mt-1.5 relative">
-              <input id="login-password" type="password" autocomplete="current-password" required placeholder="••••••••"
-                class="w-full text-base sm:text-sm px-4 py-3 rounded-xl border border-slate-300 bg-slate-50/50 focus:bg-white focus:ring-2 focus:ring-amber-400 focus:border-amber-500 outline-none transition-all">
+              <input id="login-password" name="op_key_field" type="text" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" data-lpignore="true" data-1p-ignore="true" required placeholder="••••••••"
+                onkeydown="handleLoginInputKeydown(event)"
+                class="login-pw-masked w-full text-base sm:text-sm px-4 py-3 pr-11 rounded-xl border border-slate-300 bg-slate-50/50 focus:bg-white focus:ring-2 focus:ring-amber-400 focus:border-amber-500 outline-none transition-all">
+              <button type="button" onclick="toggleLoginPasswordVisibility()" tabindex="-1" class="absolute right-3 top-1/2 -translate-y-1/2 p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 cursor-pointer" title="Mostra / Nascondi password">
+                <i data-lucide="eye" class="w-4 h-4"></i>
+              </button>
             </div>
           </div>
 
           <div id="login-error-msg" class="p-3 rounded-xl text-xs font-semibold bg-rose-50 text-rose-700 border border-rose-200 hidden"></div>
 
           <div>
-            <button type="submit" id="btn-login-submit"
+            <button type="button" id="btn-login-submit" onclick="handleLoginSubmit(event)"
               class="w-full flex justify-center items-center space-x-2 py-3.5 px-4 rounded-xl text-base font-black btn-brand-gold transition-all active:scale-[0.98] cursor-pointer">
               <span>Accedi alla Suite</span>
               <i data-lucide="arrow-right" class="w-4 h-4"></i>
             </button>
           </div>
-        </form>
+        </div>
       </div>
     </div>
   </div>
@@ -2779,17 +2789,17 @@
 
   <!-- MODAL: GESTIONE UTENTI & PERMESSI (RISERVATO ADMIN) -->
   <div id="modal-manage-users" class="fixed inset-0 z-50 overflow-y-auto bg-slate-900/60 backdrop-blur-sm flex items-center justify-center hidden p-4">
-    <div class="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-5xl max-h-[92vh] flex flex-col overflow-hidden">
+    <div class="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-6xl max-h-[92vh] flex flex-col overflow-hidden">
       
       <div class="p-4 border-b border-slate-200 flex items-center justify-between bg-slate-50">
         <div class="flex items-center space-x-2">
           <i data-lucide="shield" class="w-5 h-5 text-indigo-600"></i>
           <div>
             <h3 class="font-bold text-base text-slate-900">Pannello Gestione Utenti &amp; Permessi</h3>
-            <p class="text-xs text-slate-500">Configurazione account, password e permessi per ciascun locale</p>
+            <p class="text-xs text-slate-500">Configurazione account, password, permessi e archivio informative privacy firmate</p>
           </div>
         </div>
-        <button onclick="closeModal('modal-manage-users')" class="p-1.5 rounded-lg text-slate-400 hover:text-slate-600">
+        <button onclick="closeModal('modal-manage-users')" class="p-1.5 rounded-lg text-slate-400 hover:text-slate-600 cursor-pointer">
           <i data-lucide="x" class="w-5 h-5"></i>
         </button>
       </div>
@@ -2798,11 +2808,17 @@
         
         <!-- Tabella Utenti Esistenti -->
         <div>
-          <div class="flex items-center justify-between mb-3">
+          <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
             <h4 class="font-bold text-sm text-slate-800">Account Registrati nel Sistema</h4>
-            <button onclick="openCreateUserForm()" class="px-3.5 py-1.5 text-xs font-bold rounded-xl bg-indigo-600 text-white hover:bg-indigo-700 shadow-xs">
-              + Crea Nuovo Account
-            </button>
+            <div class="flex flex-wrap items-center gap-2">
+              <button type="button" onclick="openCurrentPrivacyPolicyPreview()" class="px-3 py-1.5 text-xs font-bold rounded-xl bg-emerald-50 text-emerald-800 hover:bg-emerald-100 border border-emerald-200 flex items-center space-x-1.5 cursor-pointer">
+                <i data-lucide="file-check-2" class="w-3.5 h-3.5 text-emerald-600"></i>
+                <span>Testo Informativa Privacy</span>
+              </button>
+              <button onclick="openCreateUserForm()" class="px-3.5 py-1.5 text-xs font-bold rounded-xl bg-indigo-600 text-white hover:bg-indigo-700 shadow-xs cursor-pointer">
+                + Crea Nuovo Account
+              </button>
+            </div>
           </div>
 
           <div class="overflow-x-auto border border-slate-200 rounded-xl">
@@ -2814,6 +2830,7 @@
                   <th class="py-2.5 px-3">Password</th>
                   <th class="py-2.5 px-3">Ruolo / Admin</th>
                   <th class="py-2.5 px-3">Locali Autorizzati</th>
+                  <th class="py-2.5 px-3">Privacy (GDPR)</th>
                   <th class="py-2.5 px-3 text-center">Stato</th>
                   <th class="py-2.5 px-3 text-right">Azioni</th>
                 </tr>
@@ -2842,7 +2859,7 @@
               <div id="form-user-password-container">
                 <label class="block font-semibold text-slate-700 mb-1">Password *</label>
                 <div class="relative">
-                  <input type="password" id="form-user-password" placeholder="••••••••" class="w-full text-sm px-3 py-2 pr-9 rounded-lg border border-slate-300">
+                  <input type="password" id="form-user-password" autocomplete="new-password" data-lpignore="true" placeholder="••••••••" class="w-full text-sm px-3 py-2 pr-9 rounded-lg border border-slate-300">
                   <button type="button" onclick="toggleEditorPasswordVisibility()" class="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-slate-700 cursor-pointer" title="Mostra / Nascondi password">
                     <i data-lucide="eye" class="w-4 h-4"></i>
                   </button>
@@ -4266,6 +4283,90 @@
     </div>
   </div>
 
+  <!-- MODAL: CONFERMA INFORMATIVA PRIVACY AL PRIMO ACCESSO (OBBLIGATORIA) -->
+  <div id="modal-privacy-consent" class="fixed inset-0 z-[70] overflow-y-auto bg-slate-950/85 backdrop-blur-md flex items-center justify-center hidden p-4">
+    <div class="bg-white rounded-2xl border-2 border-amber-400/70 shadow-2xl w-full max-w-2xl max-h-[92vh] flex flex-col overflow-hidden">
+      <div class="p-4 sm:p-5 bg-brand-obsidian border-b border-amber-400/40 text-white flex items-center justify-between flex-shrink-0">
+        <div class="flex items-center space-x-3">
+          <div class="w-10 h-10 rounded-xl bg-amber-400/15 border border-amber-400/40 text-[#F5C542] flex items-center justify-center flex-shrink-0">
+            <i data-lucide="shield-check" class="w-5 h-5"></i>
+          </div>
+          <div>
+            <span class="text-[10px] font-black uppercase tracking-widest text-[#F5C542] block">Primo Accesso &bull; Normativa Privacy GDPR</span>
+            <h3 id="privacy-consent-title" class="font-black text-base text-white leading-tight">Informativa sul Trattamento dei Dati Personali</h3>
+            <p class="text-[11px] text-slate-300 mt-0.5">
+              Account: <strong id="privacy-consent-user-label" class="text-[#F5C542]">--</strong> &bull; <span id="privacy-consent-version" class="font-mono text-slate-400">v1.0</span>
+            </p>
+          </div>
+        </div>
+      </div>
+
+      <div class="flex-1 overflow-y-auto p-5 space-y-4">
+        <p class="text-xs text-slate-600 leading-relaxed">
+          Prima di accedere alla piattaforma, leggi attentamente l'informativa sul trattamento dei dati personali e spunta la casella di conferma in fondo. La conferma sarà richiesta <strong>una sola volta</strong> e conservata nell'archivio aziendale.
+        </p>
+
+        <div id="privacy-consent-text" class="p-4 rounded-xl bg-slate-50 border border-slate-200 text-xs text-slate-700 leading-relaxed whitespace-pre-line max-h-[38vh] overflow-y-auto select-text font-normal">
+          Caricamento informativa sulla privacy...
+        </div>
+
+        <label class="flex items-start space-x-3 p-3.5 rounded-xl border-2 border-emerald-200 bg-emerald-50/70 hover:bg-emerald-50 cursor-pointer transition-colors">
+          <input type="checkbox" id="chk-accept-privacy" onchange="updatePrivacyConfirmButton()" class="mt-0.5 w-5 h-5 rounded border-emerald-400 text-emerald-600 focus:ring-emerald-500 cursor-pointer flex-shrink-0">
+          <span id="privacy-consent-declaration" class="text-xs font-bold text-slate-900 leading-snug">
+            Dichiaro di aver letto e compreso l'Informativa sul Trattamento dei Dati Personali ai sensi dell'art. 13 del Regolamento (UE) 2016/679 (GDPR).
+          </span>
+        </label>
+
+        <div id="privacy-consent-error" class="hidden p-3 rounded-xl text-xs font-bold bg-rose-50 text-rose-700 border border-rose-200"></div>
+      </div>
+
+      <div class="p-4 bg-slate-50 border-t border-slate-200 flex flex-wrap items-center justify-between gap-2 flex-shrink-0">
+        <button type="button" onclick="handleLogout(false)" class="px-4 py-2.5 rounded-xl text-xs font-bold text-slate-600 hover:text-rose-700 bg-white hover:bg-rose-50 border border-slate-300 cursor-pointer">
+          Esci
+        </button>
+        <button type="button" id="btn-confirm-privacy" onclick="submitPrivacyAcceptance()" disabled
+          class="px-5 py-2.5 rounded-xl text-xs font-black btn-brand-gold flex items-center space-x-2 cursor-pointer transition-all active:scale-95 disabled:opacity-40 disabled:cursor-not-allowed">
+          <i data-lucide="check-circle-2" class="w-4 h-4"></i>
+          <span>Conferma e Accedi</span>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: ARCHIVIO INFORMATIVA PRIVACY CONSERVATA (SOLO ADMIN IN GESTIONE UTENTI) -->
+  <div id="modal-privacy-archive" class="fixed inset-0 z-[65] overflow-y-auto bg-slate-900/70 backdrop-blur-sm flex items-center justify-center hidden p-4">
+    <div class="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-2xl max-h-[90vh] flex flex-col overflow-hidden">
+      <div class="p-4 bg-brand-obsidian border-b border-amber-400/35 text-white flex items-center justify-between flex-shrink-0">
+        <div class="flex items-center space-x-3">
+          <div class="w-9 h-9 rounded-xl bg-emerald-500/20 border border-emerald-400/40 text-emerald-300 flex items-center justify-center">
+            <i data-lucide="file-check-2" class="w-5 h-5"></i>
+          </div>
+          <div>
+            <span class="text-[10px] font-black uppercase tracking-widest text-[#F5C542] block">Archivio Privacy &bull; Gestione Utenti</span>
+            <h3 id="privacy-archive-modal-title" class="font-bold text-base text-white">Informativa sulla Privacy Conservata</h3>
+          </div>
+        </div>
+        <button type="button" onclick="closeModal('modal-privacy-archive')" class="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-white/10 cursor-pointer">
+          <i data-lucide="x" class="w-5 h-5"></i>
+        </button>
+      </div>
+
+      <div id="privacy-archive-modal-body" class="flex-1 overflow-y-auto p-5 space-y-4">
+        <!-- Popolato dinamicamente da openUserPrivacyRecordModal() / openCurrentPrivacyPolicyPreview() -->
+      </div>
+
+      <div class="p-3.5 bg-slate-50 border-t border-slate-200 flex items-center justify-between gap-2 flex-shrink-0">
+        <button type="button" id="btn-print-privacy-archive" onclick="printPrivacyArchiveRecord()" class="px-3.5 py-2 rounded-xl text-xs font-bold bg-slate-900 hover:bg-slate-800 text-white flex items-center space-x-1.5 cursor-pointer">
+          <i data-lucide="printer" class="w-3.5 h-3.5 text-[#F5C542]"></i>
+          <span>Stampa / Salva PDF</span>
+        </button>
+        <button type="button" onclick="closeModal('modal-privacy-archive')" class="px-4 py-2 rounded-xl text-xs font-bold bg-slate-200 hover:bg-slate-300 text-slate-800 cursor-pointer">
+          Chiudi
+        </button>
+      </div>
+    </div>
+  </div>
+
   <!-- ELEMENTO DEDICATO ALLA STAMPA TERMICA DIRETTA ETICHETTE (SINGOLE O MULTI-PEZZO) -->
   <div id="printable-label-wrapper" class="hidden">
     <!-- Popolato dinamicamente da printLabelsBatch() prima di window.print() -->
@@ -4273,6 +4374,6 @@
 
   <!-- Scripts (con parametro versione per forzare il refresh della cache browser) -->
   <script src="/static/js/clabel_printer.js?v=20261209_uniform_equipment_labels_v8"></script>
-  <script src="/static/js/app.js?v=20261209_delete_user_pizzeria_v45"></script>
+  <script src="/static/js/app.js?v=20261209_privacy_nologinprompt_v46"></script>
 </body>
 </html>
