@@ -689,6 +689,131 @@ function renderFridgeLabelToCanvas(fridge, venueName, areaTag = 'HACCP', customC
   return canvas;
 }
 
+function _formatFryerDateShort(isoDate) {
+  if (!isoDate) return '';
+  const s = String(isoDate).trim().slice(0, 10);
+  const parts = s.split('-');
+  if (parts.length === 3) {
+    return `${parts[2]}/${parts[1]}/${parts[0]}`;
+  }
+  return s;
+}
+
+function _computeNextFryerChangeDate(isoDate) {
+  if (!isoDate) return '';
+  const s = String(isoDate).trim().slice(0, 10);
+  const d = new Date(`${s}T12:00:00`);
+  if (isNaN(d.getTime())) return '';
+  d.setDate(d.getDate() + 7);
+  const dd = String(d.getDate()).padStart(2, '0');
+  const mm = String(d.getMonth() + 1).padStart(2, '0');
+  const yyyy = d.getFullYear();
+  return `${dd}/${mm}/${yyyy}`;
+}
+
+function renderFryerLabelToCanvas(fryer, venueName, customCfg = null) {
+  const cfg = customCfg || getClabelConfig();
+  const { canvas, ctx, w, h } = _createLabelCanvas(cfg);
+  const pad = 8;
+  const innerW = w - pad * 2;
+  const scale = h / 320;
+
+  // Bordo esterno nitido
+  ctx.strokeStyle = '#000000';
+  ctx.lineWidth = 3;
+  ctx.strokeRect(4, 4, w - 8, h - 8);
+
+  // 1. Intestazione compatta
+  const headerY = Math.round(18 * scale);
+  ctx.fillStyle = '#000000';
+  ctx.font = `900 ${Math.round(11 * scale)}px Arial, Helvetica, sans-serif`;
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(String(venueName || 'HACCP OK').toUpperCase().slice(0, 22), pad + 4, headerY);
+
+  ctx.textAlign = 'right';
+  ctx.fillText('FRIGGITRICE', w - pad - 4, headerY);
+
+  const headerLineY = Math.round(30 * scale);
+  ctx.fillRect(pad, headerLineY, innerW, 1.5);
+
+  // 2. Riquadro inferiore Controllo Cambio Olio (su sfondo bianco, grande e leggibile)
+  const infoBoxH = Math.round(114 * scale);
+  const infoBoxY = h - pad - infoBoxH - 2;
+  ctx.fillStyle = '#FFFFFF';
+  ctx.fillRect(pad, infoBoxY, innerW, infoBoxH);
+  ctx.strokeStyle = '#000000';
+  ctx.lineWidth = 2.5;
+  ctx.strokeRect(pad, infoBoxY, innerW, infoBoxH);
+
+  const hasChange = Boolean(fryer && fryer.ultimo_cambio_data);
+  const capTxt = (fryer && fryer.capacita_litri) ? `VASCA ${fryer.capacita_litri}L • ` : '';
+  const topCaption = hasChange
+    ? `CAMBIO OLIO: ${_formatFryerDateShort(fryer.ultimo_cambio_data)}`
+    : `${capTxt}CONTROLLO OLIO HACCP`;
+  const mainValue = hasChange
+    ? `SCAD: ${_computeNextFryerChangeDate(fryer.ultimo_cambio_data)}`
+    : 'CAMBIO OGNI 7 GG';
+
+  ctx.fillStyle = '#000000';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'top';
+  ctx.font = `900 ${Math.round(15 * scale)}px Arial, Helvetica, sans-serif`;
+  ctx.fillText(topCaption, w / 2, infoBoxY + Math.round(10 * scale));
+
+  // Valore principale grande auto-fit in larghezza
+  let valFont = Math.round(40 * scale);
+  ctx.textBaseline = 'middle';
+  while (valFont > Math.round(22 * scale)) {
+    ctx.font = `900 ${valFont}px Arial, Helvetica, sans-serif`;
+    if (ctx.measureText(mainValue).width <= innerW - 14) break;
+    valFont -= 2;
+  }
+  ctx.fillText(mainValue, w / 2, infoBoxY + Math.round(infoBoxH * 0.65));
+
+  // 3. Zona centrale: NOME FRIGGITRICE GRANDE (auto-fit su 1-3 righe centrato)
+  const nameZoneTop = headerLineY + Math.round(6 * scale);
+  const nameZoneBottom = infoBoxY - Math.round(6 * scale);
+  const nameZoneH = Math.max(40, nameZoneBottom - nameZoneTop);
+  const nomeFryer = String((fryer && (fryer.nome_friggitrice || fryer.nome)) || 'FRIGGITRICE').toUpperCase();
+
+  let nameFont = Math.round(50 * scale);
+  let nameLines = [nomeFryer];
+  const maxNameW = innerW - 10;
+
+  while (nameFont >= Math.round(24 * scale)) {
+    ctx.font = `900 ${nameFont}px Arial, Helvetica, sans-serif`;
+    const candidateLines = _wrapCanvasText(ctx, nomeFryer, maxNameW, 3);
+    const totalWords = nomeFryer.split(/\s+/).filter(Boolean).join(' ');
+    const wrappedWords = candidateLines.join(' ');
+    const lineStep = Math.round(nameFont * 1.08);
+    const totalH = candidateLines.length * lineStep;
+    const fitsWidth = candidateLines.every(l => ctx.measureText(l).width <= maxNameW);
+    const allWordsIncluded = wrappedWords.length >= totalWords.length - 1;
+
+    if (fitsWidth && allWordsIncluded && totalH <= nameZoneH) {
+      nameLines = candidateLines;
+      break;
+    }
+    nameFont -= 3;
+    nameLines = candidateLines;
+  }
+
+  ctx.fillStyle = '#000000';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.font = `900 ${nameFont}px Arial, Helvetica, sans-serif`;
+  const lineStep = Math.round(nameFont * 1.08);
+  const blockH = nameLines.length * lineStep;
+  let cy = nameZoneTop + (nameZoneH - blockH) / 2 + lineStep / 2;
+  nameLines.forEach(line => {
+    ctx.fillText(line, w / 2, cy);
+    cy += lineStep;
+  });
+
+  return canvas;
+}
+
 // ============================================================================
 // ENCODER BINARI TSPL (CLABEL CT221D) & ESC/POS
 // ============================================================================

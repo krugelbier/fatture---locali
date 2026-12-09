@@ -3265,11 +3265,17 @@ async function loadHaccpOil() {
           </div>
         </div>
 
-        <div class="mt-6 pt-4 border-t border-slate-100 flex items-center justify-between">
+        <div class="mt-6 pt-4 border-t border-slate-100 flex flex-wrap items-center gap-2">
           <button onclick="openRecordOilModal(${fryer.id}, '${fryer.nome_friggitrice.replace(/'/g, "\\'")}')"
-            class="w-full py-3 px-4 rounded-xl text-sm font-bold text-white bg-slate-900 hover:bg-slate-800 active:bg-slate-950 transition-all flex items-center justify-center space-x-2 shadow-sm">
+            class="flex-1 min-w-[180px] py-3 px-4 rounded-xl text-sm font-bold text-white bg-slate-900 hover:bg-slate-800 active:bg-slate-950 transition-all flex items-center justify-center space-x-2 shadow-sm cursor-pointer">
             <i data-lucide="droplet" class="w-4 h-4 text-amber-400"></i>
             <span>Registra Nuovo Cambio Olio</span>
+          </button>
+          <button type="button" onclick="printFryerLabel(${fryer.id})"
+            class="py-3 px-3.5 rounded-xl text-xs font-bold border border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-900 transition-colors flex items-center justify-center space-x-1.5 cursor-pointer whitespace-nowrap"
+            title="Stampa etichetta friggitrice (nome e scadenza cambio olio)">
+            <i data-lucide="printer" class="w-4 h-4"></i>
+            <span>Etichetta</span>
           </button>
         </div>
       `;
@@ -3281,6 +3287,107 @@ async function loadHaccpOil() {
   } catch (err) {
     console.error('Errore cambio olio:', err);
   }
+}
+
+function printFryerLabel(fryerId) {
+  const fryer = (cachedFryers || []).find(f => Number(f.id) === Number(fryerId));
+  if (!fryer) {
+    showToast('Friggitrice non trovata.', 'error');
+    return;
+  }
+  renderAndPrintFryerLabels([fryer]);
+}
+
+function printAllFryerLabels() {
+  if (!cachedFryers || cachedFryers.length === 0) {
+    showToast('Nessuna friggitrice presente da stampare.', 'info');
+    return;
+  }
+  renderAndPrintFryerLabels(cachedFryers);
+}
+
+async function renderAndPrintFryerLabels(items, forceBrowserPrint = false) {
+  if (!items || items.length === 0) return;
+
+  const venueName = activeVenueId === 1 ? 'Krügel – Lavis' : 'Cafè L’Incontro – Pergine';
+  const cfg = (typeof getClabelConfig === 'function')
+    ? getClabelConfig()
+    : { widthMm: 50, heightMm: 40, protocol: 'BROWSER' };
+
+  // 1. Stampa diretta Bluetooth su Clabel CT221D (Android Chrome / Web Bluetooth)
+  if (!forceBrowserPrint && cfg.protocol !== 'BROWSER' && typeof isWebBluetoothSupported === 'function' && isWebBluetoothSupported() && typeof renderFryerLabelToCanvas === 'function') {
+    const canvases = items.map(f => renderFryerLabelToCanvas(f, venueName, cfg));
+    await printCanvasesViaClabelBluetooth(canvases, cfg);
+    return;
+  }
+
+  // 2. Fallback stampa di sistema / Browser / Driver USB PC (50x40 mm su sfondo bianco)
+  const wrapper = document.getElementById('printable-label-wrapper');
+  if (!wrapper) return;
+  wrapper.innerHTML = '';
+
+  const wMm = cfg.widthMm || 50;
+  const hMm = cfg.heightMm || 40;
+  _applyDynamicPrintPageSize(wMm, hMm);
+
+  const fmtDateIt = (iso) => {
+    if (!iso) return '';
+    const p = String(iso).trim().slice(0, 10).split('-');
+    return p.length === 3 ? `${p[2]}/${p[1]}/${p[0]}` : iso;
+  };
+  const nextDateIt = (iso) => {
+    if (!iso) return '';
+    const d = new Date(`${String(iso).trim().slice(0, 10)}T12:00:00`);
+    if (isNaN(d.getTime())) return '';
+    d.setDate(d.getDate() + 7);
+    return `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}/${d.getFullYear()}`;
+  };
+
+  items.forEach(f => {
+    const hasChange = Boolean(f.ultimo_cambio_data);
+    const capTxt = f.capacita_litri ? `VASCA ${f.capacita_litri}L • ` : '';
+    const topCaption = hasChange ? `CAMBIO OLIO: ${fmtDateIt(f.ultimo_cambio_data)}` : `${capTxt}CONTROLLO OLIO HACCP`;
+    const mainVal = hasChange ? `SCAD: ${nextDateIt(f.ultimo_cambio_data)}` : 'CAMBIO OGNI 7 GG';
+
+    const div = document.createElement('div');
+    div.className = 'haccp-printable-single-label';
+    div.style.width = `${wMm}mm`;
+    div.style.height = `${hMm}mm`;
+    div.style.border = '1.5px solid #000';
+    div.style.padding = '2mm 2.5mm';
+    div.style.fontFamily = '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif';
+    div.style.boxSizing = 'border-box';
+    div.style.display = 'flex';
+    div.style.flexDirection = 'column';
+    div.style.justifyContent = 'space-between';
+    div.style.background = '#fff';
+    div.style.color = '#000';
+    div.style.pageBreakAfter = 'always';
+    div.style.overflow = 'hidden';
+
+    div.innerHTML = `
+      <div style="font-size: 5.5pt; font-weight: 900; text-transform: uppercase; border-bottom: 1px solid #000; padding-bottom: 0.4mm; display: flex; justify-content: space-between; align-items: center;">
+        <span>${escapeHtml(venueName)}</span>
+        <span>FRIGGITRICE</span>
+      </div>
+      <div style="flex: 1; display: flex; align-items: center; justify-content: center; text-align: center; padding: 0.8mm 0;">
+        <div style="font-size: 16pt; font-weight: 900; text-transform: uppercase; line-height: 1.05; word-break: break-word;">
+          ${escapeHtml(f.nome_friggitrice || f.nome || 'FRIGGITRICE')}
+        </div>
+      </div>
+      <div style="border: 1.8px solid #000; background: #fff; color: #000; padding: 0.8mm 1.5mm; text-align: center;">
+        <div style="font-size: 6.5pt; font-weight: 900; text-transform: uppercase;">${escapeHtml(topCaption)}</div>
+        <div style="font-size: 14pt; font-weight: 900; line-height: 1.15; margin-top: 0.5mm;">${escapeHtml(mainVal)}</div>
+      </div>
+    `;
+    wrapper.appendChild(div);
+  });
+
+  wrapper.classList.remove('hidden');
+  window.print();
+  setTimeout(() => {
+    wrapper.classList.add('hidden');
+  }, 1000);
 }
 
 function openRecordOilModal(fryerId, fryerName) {

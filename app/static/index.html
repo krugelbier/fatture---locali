@@ -218,7 +218,7 @@
           <div>
             <label for="login-username" class="block text-sm font-bold text-slate-800">Nome utente</label>
             <div class="mt-1.5 relative">
-              <input id="login-username" type="text" autocomplete="username" required placeholder="es. admin o cucina.lavis"
+              <input id="login-username" type="text" autocomplete="username" required placeholder="Inserisci nome utente"
                 class="w-full text-base sm:text-sm px-4 py-3 rounded-xl border border-slate-300 bg-slate-50/50 focus:bg-white focus:ring-2 focus:ring-amber-400 focus:border-amber-500 outline-none transition-all">
             </div>
           </div>
@@ -241,12 +241,6 @@
             </button>
           </div>
         </form>
-
-        <div class="mt-6 pt-5 border-t border-slate-100 text-xs text-slate-500 text-center space-y-1">
-          <p class="font-semibold text-slate-700">Account di prova preconfigurati:</p>
-          <p><span class="font-mono bg-amber-50 border border-amber-200/70 px-1.5 py-0.5 rounded text-slate-900 font-bold">admin</span> / <span class="font-mono bg-amber-50 border border-amber-200/70 px-1.5 py-0.5 rounded text-slate-900 font-bold">admin</span> (Amministratore completo)</p>
-          <p><span class="font-mono bg-emerald-50 border border-emerald-200/70 px-1.5 py-0.5 rounded text-slate-900 font-bold">cucina.lavis</span> / <span class="font-mono bg-emerald-50 border border-emerald-200/70 px-1.5 py-0.5 rounded text-slate-900 font-bold">cucina</span> (Solo HACCP Lavis)</p>
-        </div>
       </div>
     </div>
   </div>
@@ -1507,9 +1501,15 @@
               <h3 class="text-base font-bold text-slate-900">Monitoraggio e Cambio Olio Friggitrici</h3>
               <p class="text-xs text-slate-500">Gestione indipendente dei cambi per le singole friggitrici attive (anche in giorni e orari diversi)</p>
             </div>
-            <button id="btn-config-fryers" onclick="openConfigureFryersModal()" class="px-3 py-1.5 text-xs font-semibold rounded-lg border border-slate-300 text-slate-700 hover:bg-slate-50 hidden">
-              Rinomina Friggitrici
-            </button>
+            <div class="flex flex-wrap items-center gap-2">
+              <button type="button" onclick="printAllFryerLabels()" class="px-3 py-1.5 text-xs font-bold rounded-lg border border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-900 flex items-center space-x-1.5 transition-colors cursor-pointer" title="Stampa le etichette di tutte le friggitrici">
+                <i data-lucide="printer" class="w-3.5 h-3.5"></i>
+                <span>Stampa Tutte</span>
+              </button>
+              <button id="btn-config-fryers" onclick="openConfigureFryersModal()" class="px-3 py-1.5 text-xs font-semibold rounded-lg border border-slate-300 text-slate-700 hover:bg-slate-50 cursor-pointer hidden">
+                Rinomina Friggitrici
+              </button>
+            </div>
           </div>
 
           <!-- Cards Indipendenti Friggitrici -->
@@ -4053,7 +4053,7 @@
   </div>
 
   <!-- Scripts (con parametro versione per forzare il refresh della cache browser) -->
-  <script src="/static/js/clabel_printer.js?v=20261205_food_label_2x_v6"></script>
-  <script src="/static/js/app.js?v=20261208_expiring_popup_renew_v42"></script>
+  <script src="/static/js/clabel_printer.js?v=20261209_fryer_label_v7"></script>
+  <script src="/static/js/app.js?v=20261209_login_clean_fryer_label_v43"></script>
 </body>
 </html>
