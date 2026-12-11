@@ -143,6 +143,40 @@ def create_label_product(req: LabelProductCreate, user: dict = Depends(get_curre
     conn.close()
     return {"success": True, "id": p_id, "categoria": cat_normalized, "area": norm_area, "message": "Prodotto e durata memorizzati."}
 
+
+@router.delete("/labels/products/{product_id}")
+def delete_label_product(product_id: int, user: dict = Depends(get_current_user)):
+    """Elimina definitivamente un prodotto alimentare configurato (riservato esclusivamente all'amministratore)."""
+    if not user.get("is_admin"):
+        raise HTTPException(
+            status_code=403,
+            detail="Operazione riservata esclusivamente all'amministratore."
+        )
+
+    conn = get_db()
+    cursor = conn.cursor()
+    cursor.execute(
+        "SELECT id, sede_id, nome_prodotto, COALESCE(area, 'cucina') AS area FROM haccp_prodotti_etichette WHERE id = ?",
+        (product_id,)
+    )
+    row = cursor.fetchone()
+    if not row:
+        conn.close()
+        raise HTTPException(status_code=404, detail="Prodotto alimentare configurato non trovato.")
+
+    prod = dict(row)
+    # Scollega eventuali riferimenti sui lotti storici preservandone intatto il nome prodotto
+    cursor.execute("UPDATE haccp_lotti SET prodotto_id = NULL WHERE prodotto_id = ?", (product_id,))
+    cursor.execute("DELETE FROM haccp_prodotti_etichette WHERE id = ?", (product_id,))
+    conn.commit()
+    conn.close()
+    return {
+        "success": True,
+        "id": product_id,
+        "area": prod["area"],
+        "message": f"Prodotto \"{prod['nome_prodotto']}\" eliminato definitivamente."
+    }
+
 @router.post("/labels/create")
 def create_and_save_label(req: LabelCreateRequest, user: dict = Depends(get_current_user)):
     norm_area = _normalize_labels_area(req.area)

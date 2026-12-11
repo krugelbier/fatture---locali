@@ -1711,11 +1711,22 @@ async function loadHaccpLabels(selectProductId = null) {
       recalculateLabelExpiry();
     }
 
+    updateAdminDeleteSelectedProductBtn();
+    renderAdminConfiguredProductsList();
+
     // 3. Carica storico etichette e lotti
     loadHaccpLabelsHistory();
   } catch (err) {
     console.error('Errore caricamento etichette HACCP:', err);
   }
+}
+
+function updateAdminDeleteSelectedProductBtn() {
+  const btn = document.getElementById('btn-admin-delete-selected-label-product');
+  const selectEl = document.getElementById('label-select-product');
+  if (!btn) return;
+  const show = Boolean(currentUser && currentUser.is_admin && selectEl && selectEl.value);
+  btn.classList.toggle('hidden', !show);
 }
 
 function handleLabelProductSelect(selectEl) {
@@ -1731,6 +1742,7 @@ function handleLabelProductSelect(selectEl) {
     durationHoursEl.textContent = '48';
   }
 
+  updateAdminDeleteSelectedProductBtn();
   recalculateLabelExpiry();
 }
 
@@ -2406,7 +2418,91 @@ function openNewHaccpProductModal() {
   document.getElementById('hprod-name').value = '';
   document.getElementById('hprod-hours').value = '48';
   document.getElementById('hprod-cat').value = '';
+  renderAdminConfiguredProductsList();
   openModal('modal-haccp-product');
+  if (typeof lucide !== 'undefined' && lucide.createIcons) lucide.createIcons();
+}
+
+function renderAdminConfiguredProductsList() {
+  const sec = document.getElementById('admin-configured-products-section');
+  const listEl = document.getElementById('admin-configured-products-list');
+  const countEl = document.getElementById('admin-configured-products-count');
+  if (!sec || !listEl) return;
+
+  if (!currentUser || !currentUser.is_admin) {
+    sec.classList.add('hidden');
+    listEl.innerHTML = '';
+    return;
+  }
+
+  sec.classList.remove('hidden');
+  const prods = cachedHaccpProducts || [];
+  if (countEl) {
+    countEl.textContent = `${prods.length} ${prods.length === 1 ? 'prodotto' : 'prodotti'}`;
+  }
+
+  if (prods.length === 0) {
+    listEl.innerHTML = `<div class="p-3 text-center text-xs text-slate-400 bg-white rounded-xl border border-dashed border-slate-200">Nessun prodotto configurato per questo reparto.</div>`;
+    return;
+  }
+
+  listEl.innerHTML = prods.map(p => {
+    const catBadge = p.categoria
+      ? `<span class="px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 text-[10px] font-semibold">${escapeHtml(p.categoria)}</span>`
+      : '';
+    return `
+      <div class="flex items-center justify-between gap-2 p-2.5 bg-white rounded-xl border border-slate-200 hover:border-slate-300 transition-colors">
+        <div class="min-w-0">
+          <div class="font-bold text-xs text-slate-900 truncate">${escapeHtml(p.nome_prodotto)}</div>
+          <div class="flex items-center space-x-1.5 mt-0.5">
+            <span class="text-[10px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-1.5 py-0.5 rounded">${parseInt(p.durata_ore, 10) || 48} ore</span>
+            ${catBadge}
+          </div>
+        </div>
+        <button type="button" onclick="handleDeleteHaccpProduct(${p.id})" class="px-2.5 py-1.5 rounded-lg text-[11px] font-bold text-rose-700 bg-rose-50 hover:bg-rose-100 border border-rose-200 flex items-center space-x-1 flex-shrink-0 cursor-pointer transition-colors" title="Elimina definitivamente questo prodotto">
+          <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+          <span>Elimina</span>
+        </button>
+      </div>
+    `;
+  }).join('');
+
+  if (typeof lucide !== 'undefined' && lucide.createIcons) lucide.createIcons();
+}
+
+function handleDeleteSelectedHaccpProduct() {
+  const selectEl = document.getElementById('label-select-product');
+  if (!selectEl || !selectEl.value) {
+    showToast('Seleziona prima un prodotto alimentare da eliminare.', 'info');
+    return;
+  }
+  handleDeleteHaccpProduct(parseInt(selectEl.value, 10));
+}
+
+async function handleDeleteHaccpProduct(productId) {
+  if (!currentUser || !currentUser.is_admin) {
+    showToast("Operazione riservata esclusivamente all'amministratore.", 'error');
+    return;
+  }
+  const prod = (cachedHaccpProducts || []).find(p => Number(p.id) === Number(productId));
+  const prodName = prod ? prod.nome_prodotto : `ID ${productId}`;
+
+  if (!confirm(`Vuoi eliminare definitivamente il prodotto alimentare "${prodName}" dalla lista configurata?\n\nLe etichette già stampate nello storico resteranno comunque intatte.`)) {
+    return;
+  }
+
+  try {
+    const res = await authFetch(`/api/haccp/labels/products/${productId}`, { method: 'DELETE' });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      throw new Error(data.detail || "Impossibile eliminare il prodotto alimentare.");
+    }
+    showToast(data.message || `Prodotto "${prodName}" eliminato definitivamente.`, 'success');
+    await loadHaccpLabels();
+  } catch (err) {
+    console.error('Errore eliminazione prodotto etichetta:', err);
+    showToast(err.message || "Errore durante l'eliminazione del prodotto.", 'error');
+  }
 }
 
 async function handleSaveHaccpProductSubmit(event) {

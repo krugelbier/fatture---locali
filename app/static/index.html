@@ -1186,9 +1186,15 @@
                     </select>
                     <input type="text" id="label-custom-product" oninput="updateLabelPreviewFromForm()" placeholder="Oppure scrivi prodotto..." class="sm:col-span-4 text-base px-3.5 py-3 rounded-xl border border-slate-300 focus:ring-2 focus:ring-emerald-500">
                   </div>
-                  <div id="label-duration-badge" class="mt-1.5 text-xs text-emerald-800 font-semibold bg-emerald-50 p-2 rounded-lg border border-emerald-200 flex items-center justify-between">
+                  <div id="label-duration-badge" class="mt-1.5 text-xs text-emerald-800 font-semibold bg-emerald-50 p-2 rounded-lg border border-emerald-200 flex flex-wrap items-center justify-between gap-2">
                     <span>Durata configurata HACCP: <strong id="label-duration-hours">48</strong> ore effettive</span>
-                    <span class="text-[11px] text-emerald-600">Calcolo esatto scadenza</span>
+                    <div class="flex items-center space-x-2">
+                      <span class="text-[11px] text-emerald-600">Calcolo esatto scadenza</span>
+                      <button type="button" id="btn-admin-delete-selected-label-product" onclick="handleDeleteSelectedHaccpProduct()" class="hidden px-2 py-1 rounded-md text-[11px] font-bold text-rose-700 bg-rose-50 hover:bg-rose-100 border border-rose-200 inline-flex items-center space-x-1 cursor-pointer transition-colors" title="Elimina definitivamente il prodotto alimentare selezionato (Solo Admin)">
+                        <i data-lucide="trash-2" class="w-3 h-3"></i>
+                        <span>Elimina prodotto</span>
+                      </button>
+                    </div>
                   </div>
                 </div>
 
@@ -2998,45 +3004,59 @@
     </div>
   </div>
 
-  <!-- MODAL: AGGIUNGI / MODIFICA PRODOTTO HACCP ETICHETTE -->
+  <!-- MODAL: AGGIUNGI / GESTISCI PRODOTTO HACCP ETICHETTE -->
   <div id="modal-haccp-product" class="fixed inset-0 z-50 overflow-y-auto bg-slate-900/50 backdrop-blur-sm flex items-center justify-center hidden p-4">
-    <div class="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-md overflow-hidden">
-      <div class="p-4 border-b border-slate-200 flex items-center justify-between bg-slate-50">
-        <h3 class="font-bold text-base text-slate-900">Configura Prodotto e Durata HACCP</h3>
-        <button onclick="closeModal('modal-haccp-product')" class="p-1 rounded-lg text-slate-400 hover:text-slate-600">
+    <div class="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-lg max-h-[90vh] flex flex-col overflow-hidden">
+      <div class="p-4 border-b border-slate-200 flex items-center justify-between bg-slate-50 flex-shrink-0">
+        <h3 class="font-bold text-base text-slate-900">Configura Prodotti e Durate HACCP</h3>
+        <button onclick="closeModal('modal-haccp-product')" class="p-1 rounded-lg text-slate-400 hover:text-slate-600 cursor-pointer">
           <i data-lucide="x" class="w-5 h-5"></i>
         </button>
       </div>
-      <form onsubmit="handleSaveHaccpProductSubmit(event)" class="p-5 space-y-3 text-xs">
-        <div>
-          <label class="block font-semibold text-slate-700 mb-1">Nome Prodotto Alimentare *</label>
-          <input type="text" id="hprod-name" required placeholder="es. Sugo al Basilico Fresco" class="w-full text-sm px-3 py-2 rounded-lg border border-slate-300">
+      <div class="flex-1 overflow-y-auto">
+        <form onsubmit="handleSaveHaccpProductSubmit(event)" class="p-5 space-y-3 text-xs">
+          <div>
+            <label class="block font-semibold text-slate-700 mb-1">Nome Prodotto Alimentare *</label>
+            <input type="text" id="hprod-name" required placeholder="es. Sugo al Basilico Fresco" class="w-full text-sm px-3 py-2 rounded-lg border border-slate-300">
+          </div>
+          <div>
+            <label class="block font-semibold text-slate-700 mb-1">Durata Conservazione (Ore Effettive) *</label>
+            <input type="number" id="hprod-hours" required value="48" min="1" max="720" class="w-full text-base font-bold px-3 py-2 rounded-lg border border-slate-300">
+            <span class="text-[11px] text-slate-500 mt-0.5 block">Predefinito 48 ore secondo piano HACCP, oppure 24h, 72h, ecc.</span>
+          </div>
+          <div>
+            <label class="block font-semibold text-slate-700 mb-1">Categoria *</label>
+            <select id="hprod-cat" required class="w-full text-sm px-3 py-2 rounded-lg border border-slate-300 bg-white focus:ring-2 focus:ring-emerald-500">
+              <option value="">-- Seleziona una categoria --</option>
+              <option value="Primi">Primi</option>
+              <option value="Secondi">Secondi</option>
+              <option value="Sughi">Sughi</option>
+              <option value="Salse">Salse</option>
+              <option value="Contorni">Contorni</option>
+              <option value="Affettati">Affettati</option>
+              <option value="Dessert">Dessert</option>
+              <option value="Verdure">Verdure</option>
+              <option value="Formaggi">Formaggi</option>
+            </select>
+          </div>
+          <div class="pt-3 flex justify-end space-x-2 border-t border-slate-200">
+            <button type="button" onclick="closeModal('modal-haccp-product')" class="px-3.5 py-2 text-xs font-semibold rounded-lg text-slate-600 hover:bg-slate-100 cursor-pointer">Annulla</button>
+            <button type="submit" class="px-5 py-2 text-xs font-bold rounded-lg bg-emerald-600 text-white hover:bg-emerald-700 cursor-pointer">Salva Prodotto</button>
+          </div>
+        </form>
+
+        <!-- Sezione Solo Admin: Elenco prodotti già configurati con eliminazione definitiva -->
+        <div id="admin-configured-products-section" class="hidden border-t border-slate-200 bg-slate-50/70 p-5 space-y-2.5">
+          <div class="flex items-center justify-between gap-2">
+            <h4 class="font-bold text-xs text-slate-800 uppercase tracking-wider flex items-center space-x-1.5">
+              <i data-lucide="list-checks" class="w-4 h-4 text-slate-500"></i>
+              <span>Prodotti già configurati (Solo Admin)</span>
+            </h4>
+            <span id="admin-configured-products-count" class="text-[11px] font-bold text-slate-500">0 prodotti</span>
+          </div>
+          <div id="admin-configured-products-list" class="space-y-1.5 max-h-56 overflow-y-auto pr-1"></div>
         </div>
-        <div>
-          <label class="block font-semibold text-slate-700 mb-1">Durata Conservazione (Ore Effettive) *</label>
-          <input type="number" id="hprod-hours" required value="48" min="1" max="720" class="w-full text-base font-bold px-3 py-2 rounded-lg border border-slate-300">
-          <span class="text-[11px] text-slate-500 mt-0.5 block">Predefinito 48 ore secondo piano HACCP, oppure 24h, 72h, ecc.</span>
-        </div>
-        <div>
-          <label class="block font-semibold text-slate-700 mb-1">Categoria *</label>
-          <select id="hprod-cat" required class="w-full text-sm px-3 py-2 rounded-lg border border-slate-300 bg-white focus:ring-2 focus:ring-emerald-500">
-            <option value="">-- Seleziona una categoria --</option>
-            <option value="Primi">Primi</option>
-            <option value="Secondi">Secondi</option>
-            <option value="Sughi">Sughi</option>
-            <option value="Salse">Salse</option>
-            <option value="Contorni">Contorni</option>
-            <option value="Affettati">Affettati</option>
-            <option value="Dessert">Dessert</option>
-            <option value="Verdure">Verdure</option>
-            <option value="Formaggi">Formaggi</option>
-          </select>
-        </div>
-        <div class="pt-3 flex justify-end space-x-2 border-t border-slate-200">
-          <button type="button" onclick="closeModal('modal-haccp-product')" class="px-3.5 py-2 text-xs font-semibold rounded-lg text-slate-600 hover:bg-slate-100">Annulla</button>
-          <button type="submit" class="px-5 py-2 text-xs font-bold rounded-lg bg-emerald-600 text-white hover:bg-emerald-700">Salva Prodotto</button>
-        </div>
-      </form>
+      </div>
     </div>
   </div>
 
@@ -4374,6 +4394,6 @@
 
   <!-- Scripts (con parametro versione per forzare il refresh della cache browser) -->
   <script src="/static/js/clabel_printer.js?v=20261211_fast_reliable_print_v9"></script>
-  <script src="/static/js/app.js?v=20261211_fast_reliable_print_v47"></script>
+  <script src="/static/js/app.js?v=20261211_admin_delete_label_product_v48"></script>
 </body>
 </html>
