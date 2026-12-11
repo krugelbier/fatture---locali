@@ -1853,6 +1853,16 @@ async function handleCreateLabelSubmit(event) {
   const submitBtn = document.getElementById('btn-print-label');
   if (submitBtn) submitBtn.disabled = true;
 
+  // 0. Pre-connessione Bluetooth IMMEDIATA dentro il click dell'utente (prima della fetch al server)
+  // per evitare che Chrome perda il "user gesture" e blocchi la stampa della nuova etichetta.
+  if (userHasLabelsPermission('print') && typeof ensureClabelReadyForPrint === 'function') {
+    try {
+      await ensureClabelReadyForPrint();
+    } catch (btErr) {
+      console.warn('Pre-connessione Bluetooth non riuscita prima del salvataggio:', btErr);
+    }
+  }
+
   const payload = {
     sede_id: activeVenueId,
     area: activeLabelsArea,
@@ -1905,11 +1915,16 @@ async function handleCreateLabelSubmit(event) {
     }
 
     // Invia alla stampa un'etichetta per ciascun pezzo generato
+    let printOk = true;
     if (userHasLabelsPermission('print')) {
       try {
-        await printLabelsBatch(cachedLastSavedLotLabels);
+        printOk = await printLabelsBatch(cachedLastSavedLotLabels);
       } catch (printErr) {
+        printOk = false;
         console.error('Errore durante la stampa del lotto:', printErr);
+      }
+      if (printOk === false) {
+        showToast(`Lotto ${data.lotto_interno} salvato ma stampa non avviata: collega la CT221D e premi "Stampa tutte le ${data.numero_pezzi} etichette".`, 'error');
       }
     }
 
@@ -1971,8 +1986,7 @@ async function printLabelsBatch(labels, forceBrowserPrint = false) {
       heightMm: first.formato_altezza_mm || first.altezza_mm || cfg.heightMm || 40
     };
     const canvases = labels.map(lbl => renderFoodLabelToCanvas(lbl, venueName, effectiveCfg));
-    await printCanvasesViaClabelBluetooth(canvases, effectiveCfg);
-    return;
+    return await printCanvasesViaClabelBluetooth(canvases, effectiveCfg);
   }
 
   // 2. Fallback stampa di sistema / Browser / Driver USB PC calibrata sui mm esatti
@@ -2035,12 +2049,17 @@ async function printLabelsBatch(labels, forceBrowserPrint = false) {
     wrapper.appendChild(div);
   });
 
-  // Mostra wrapper per il print engine e invoca window.print()
+  // Mostra wrapper per il print engine e invoca window.print() senza nasconderlo prematuramente
   wrapper.classList.remove('hidden');
-  window.print();
-  setTimeout(() => {
+  let hideTimer = null;
+  const cleanupPrintWrapper = () => {
+    if (hideTimer) { clearTimeout(hideTimer); hideTimer = null; }
     wrapper.classList.add('hidden');
-  }, 1000);
+  };
+  window.addEventListener('afterprint', cleanupPrintWrapper, { once: true });
+  hideTimer = setTimeout(cleanupPrintWrapper, 15000);
+  window.print();
+  return true;
 }
 
 function executeTestPrint() {
@@ -2342,11 +2361,18 @@ async function reprintEntireLot(lotId) {
     return;
   }
   try {
+    if (typeof ensureClabelReadyForPrint === 'function') {
+      await ensureClabelReadyForPrint();
+    }
     const res = await authFetch(`/api/haccp/labels/lots/${lotId}/reprint`);
     if (!res.ok) throw new Error('Errore durante il recupero del lotto.');
     const data = await res.json();
-    printLabelsBatch(data.labels);
-    showToast(`Ristampa intero lotto ${data.lotto_interno} (${data.numero_pezzi} pezzi)`);
+    const lottoCode = (data.lot && data.lot.lotto_interno) || data.lotto_interno || '';
+    const countPezzi = (data.labels && data.labels.length) || data.count || 1;
+    const ok = await printLabelsBatch(data.labels);
+    if (ok !== false) {
+      showToast(`Ristampa intero lotto ${lottoCode} (${countPezzi} ${countPezzi === 1 ? 'pezzo' : 'pezzi'})`);
+    }
   } catch (err) {
     console.error(err);
     showToast(err.message || 'Errore ristampa lotto', 'error');
@@ -2359,12 +2385,17 @@ async function reprintSinglePiece(labelId) {
     return;
   }
   try {
+    if (typeof ensureClabelReadyForPrint === 'function') {
+      await ensureClabelReadyForPrint();
+    }
     const res = await authFetch(`/api/haccp/labels/${labelId}/reprint`);
     if (!res.ok) throw new Error('Errore durante il recupero dell\'etichetta.');
     const data = await res.json();
     const lbl = data.label;
-    printLabelsBatch([lbl]);
-    showToast(`Ristampato ${lbl.pezzo_label || `Pezzo ${lbl.numero_pezzo || 1}`} con dati originali`);
+    const ok = await printLabelsBatch([lbl]);
+    if (ok !== false) {
+      showToast(`Ristampato ${lbl.pezzo_label || `Pezzo ${lbl.numero_pezzo || 1}`} con dati originali`);
+    }
   } catch (err) {
     console.error(err);
     showToast(err.message || 'Errore ristampa etichetta', 'error');
@@ -2620,6 +2651,14 @@ async function submitRenewLotForm(event) {
 
   const btn = document.getElementById('btn-confirm-renew-lot');
   if (btn) btn.disabled = true;
+
+  if (typeof ensureClabelReadyForPrint === 'function') {
+    try {
+      await ensureClabelReadyForPrint();
+    } catch (btErr) {
+      console.warn('Pre-connessione Bluetooth su rinnovo:', btErr);
+    }
+  }
 
   const payload = {
     data_preparazione: document.getElementById('renew-dt-prep').value,

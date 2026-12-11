@@ -667,6 +667,19 @@ def init_db():
     except Exception as e:
         print(f"[Init DB] Nota allineamento schema_migrations: {e}")
 
+    # Indici prestazionali per storico etichette, lotti, temperature e mobili (evita scansioni complete)
+    try:
+        cursor.execute("CREATE INDEX IF NOT EXISTS idx_haccp_etichette_lotto_id ON haccp_etichette (lotto_id, numero_pezzo);")
+        cursor.execute("CREATE INDEX IF NOT EXISTS idx_haccp_etichette_sede_area ON haccp_etichette (sede_id, area, id DESC);")
+        cursor.execute("CREATE INDEX IF NOT EXISTS idx_haccp_lotti_sede_area ON haccp_lotti (sede_id, area, id DESC);")
+        cursor.execute("CREATE INDEX IF NOT EXISTS idx_haccp_lotti_expiring ON haccp_lotti (sede_id, avviso_scadenza, stato_scadenza, data_scadenza);")
+        cursor.execute("CREATE INDEX IF NOT EXISTS idx_haccp_lotti_idem ON haccp_lotti (idempotency_key);")
+        cursor.execute("CREATE INDEX IF NOT EXISTS idx_haccp_temp_frigo_dt ON haccp_temperature (frigorifero_id, data_controllo DESC, ora_controllo DESC, id DESC);")
+        cursor.execute("CREATE INDEX IF NOT EXISTS idx_haccp_mob_clean_dt ON haccp_pulizia_mobili (mobile_id, data_pulizia DESC, ora_pulizia DESC, id DESC);")
+        conn.commit()
+    except Exception as e:
+        print(f"[Init DB] Nota creazione indici HACCP: {e}")
+
     conn.commit()
 
     # Inizializzazioni e seed

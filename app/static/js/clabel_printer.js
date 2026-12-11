@@ -45,6 +45,8 @@ const CLABEL_SERVICE_PRIORITY = [
   '0000fee7'
 ];
 
+const CLABEL_CHUNK_LADDER = [180, 120, 80, 40, 20];
+
 const clabelState = {
   device: null,
   server: null,
@@ -52,8 +54,21 @@ const clabelState = {
   serviceUuid: null,
   charUuid: null,
   isPrinting: false,
-  chunkSize: 100
+  chunkSize: 180,
+  listenerAttached: false
 };
+
+const clabelPrintQueue = [];
+
+function _withTimeout(promise, ms, errMsg = 'Timeout comunicazione Bluetooth') {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error(errMsg)), ms);
+    Promise.resolve(promise).then(
+      val => { clearTimeout(timer); resolve(val); },
+      err => { clearTimeout(timer); reject(err); }
+    );
+  });
+}
 
 function getClabelConfig() {
   try {
@@ -156,7 +171,74 @@ async function _resolveWritableCharacteristic(server) {
   return candidates[0];
 }
 
-async function connectClabelBluetooth() {
+function _attachClabelDisconnectListener(device) {
+  if (!device || device._clabelDisconnectBound) return;
+  device._clabelDisconnectBound = true;
+  device.addEventListener('gattserverdisconnected', () => {
+    clabelState.server = null;
+    clabelState.characteristic = null;
+    updateClabelStatusBadges();
+  });
+}
+
+async function _connectKnownDevice(device, silent = false) {
+  if (!device || !device.gatt) {
+    throw new Error('Dispositivo Bluetooth non valido.');
+  }
+  _attachClabelDisconnectListener(device);
+  clabelState.device = device;
+
+  if (!silent && typeof showToast === 'function') {
+    showToast(`Connessione a ${device.name || 'Clabel CT221D'}...`, 'info');
+  }
+
+  const server = await _withTimeout(device.gatt.connect(), 8000, 'Timeout connessione GATT alla Clabel CT221D.');
+  const resolved = await _withTimeout(_resolveWritableCharacteristic(server), 8000, 'Timeout ricerca canale stampa Bluetooth.');
+
+  clabelState.server = server;
+  clabelState.characteristic = resolved.characteristic;
+  clabelState.serviceUuid = resolved.serviceUuid;
+  clabelState.charUuid = resolved.charUuid;
+  // Riparte sempre dalla dimensione pacchetto veloce (180 byte) ad ogni nuova connessione
+  clabelState.chunkSize = CLABEL_CHUNK_LADDER[0];
+
+  updateClabelStatusBadges();
+  if (!silent && typeof showToast === 'function') {
+    showToast(`Stampante ${device.name || 'Clabel CT221D'} connessa via Bluetooth!`, 'success');
+  }
+  return true;
+}
+
+async function _tryReconnectPreviouslyPermittedDevice() {
+  if (!isWebBluetoothSupported() || typeof navigator.bluetooth.getDevices !== 'function') {
+    return false;
+  }
+  try {
+    const devices = await navigator.bluetooth.getDevices();
+    if (!devices || devices.length === 0) return false;
+    // Prioritizza dispositivi Clabel / CT221D / stampanti termiche già autorizzati
+    const sorted = [...devices].sort((a, b) => {
+      const na = String(a.name || '').toLowerCase();
+      const nb = String(b.name || '').toLowerCase();
+      const sa = (na.includes('ct221') || na.includes('clabel')) ? 0 : 1;
+      const sb = (nb.includes('ct221') || nb.includes('clabel')) ? 0 : 1;
+      return sa - sb;
+    });
+    for (const dev of sorted) {
+      try {
+        await _withTimeout(_connectKnownDevice(dev, true), 3500, 'Timeout riconnessione rapida');
+        return true;
+      } catch (e) {
+        // Prova il prossimo dispositivo autorizzato
+      }
+    }
+  } catch (e) {
+    // getDevices() non disponibile o permesso non presente
+  }
+  return false;
+}
+
+async function connectClabelBluetooth(silentIfKnown = false) {
   if (!isWebBluetoothSupported()) {
     if (typeof showToast === 'function') {
       showToast('Web Bluetooth non supportato su questo browser. Usa Chrome su Android oppure la modalità Stampa Browser/USB.', 'error');
@@ -171,32 +253,11 @@ async function connectClabelBluetooth() {
         acceptAllDevices: true,
         optionalServices: CLABEL_OPTIONAL_SERVICES
       });
-      device.addEventListener('gattserverdisconnected', () => {
-        clabelState.server = null;
-        clabelState.characteristic = null;
-        updateClabelStatusBadges();
-      });
+      _attachClabelDisconnectListener(device);
       clabelState.device = device;
     }
 
-    if (typeof showToast === 'function') {
-      showToast(`Connessione a ${device.name || 'Clabel CT221D'}...`, 'info');
-    }
-
-    const server = await device.gatt.connect();
-    const resolved = await _resolveWritableCharacteristic(server);
-
-    clabelState.server = server;
-    clabelState.characteristic = resolved.characteristic;
-    clabelState.serviceUuid = resolved.serviceUuid;
-    clabelState.charUuid = resolved.charUuid;
-    clabelState.chunkSize = 100;
-
-    updateClabelStatusBadges();
-    if (typeof showToast === 'function') {
-      showToast(`Stampante ${device.name || 'Clabel CT221D'} connessa via Bluetooth!`, 'success');
-    }
-    return true;
+    return await _connectKnownDevice(device, silentIfKnown && Boolean(clabelState.device));
   } catch (err) {
     if (err && err.name === 'NotFoundError') {
       // L'utente ha annullato il selettore Bluetooth
@@ -208,6 +269,37 @@ async function connectClabelBluetooth() {
     }
     return false;
   }
+}
+
+/**
+ * Da chiamare IMMEDIATAMENTE dentro il click dell'utente (PRIMA di qualsiasi await fetch())
+ * così Chrome mantiene attivo il "user gesture" per il selettore Web Bluetooth ed evita
+ * errori silenziosi SecurityError quando si salva e stampa una nuova etichetta.
+ */
+async function ensureClabelReadyForPrint(customCfg = null) {
+  const cfg = customCfg || getClabelConfig();
+  if (cfg.protocol === 'BROWSER' || !isWebBluetoothSupported()) {
+    return true;
+  }
+  if (isClabelConnected()) {
+    return true;
+  }
+  if (clabelState.device) {
+    try {
+      return await _connectKnownDevice(clabelState.device, true);
+    } catch (e) {
+      console.warn('Riconnessione automatica Clabel fallita, ritento selezione:', e);
+      clabelState.device = null;
+      clabelState.server = null;
+      clabelState.characteristic = null;
+    }
+  }
+  // Prova riconnessione silenziosa a stampante già autorizzata in precedenza
+  const autoOk = await _tryReconnectPreviouslyPermittedDevice();
+  if (autoOk) return true;
+
+  // Chiede il selettore Bluetooth SUBITO mentre il click dell'utente è ancora valido
+  return await connectClabelBluetooth(false);
 }
 
 function disconnectClabelBluetooth() {
@@ -229,43 +321,86 @@ function disconnectClabelBluetooth() {
   }
 }
 
+function _isBleChunkSizeError(err) {
+  const name = String((err && err.name) || '');
+  const msg = String((err && err.message) || '').toLowerCase();
+  if (name === 'TypeError' || name === 'NotSupportedError' || name === 'InvalidModificationError') {
+    return true;
+  }
+  return msg.includes('too long') || msg.includes('length') || msg.includes('exceed') || msg.includes('mtu') || msg.includes('size');
+}
+
+function _isBleBusyError(err) {
+  const msg = String((err && err.message) || '').toLowerCase();
+  return msg.includes('in progress') || msg.includes('busy') || msg.includes('pending');
+}
+
+function _nextSmallerChunkSize(cur) {
+  for (let i = 0; i < CLABEL_CHUNK_LADDER.length; i++) {
+    if (CLABEL_CHUNK_LADDER[i] < cur) return CLABEL_CHUNK_LADDER[i];
+  }
+  return 20;
+}
+
 async function _writeBlePayload(bytes) {
   if (!isClabelConnected()) {
-    // Prova riconnessione automatica se il dispositivo è già associato
     if (clabelState.device) {
-      const ok = await connectClabelBluetooth();
-      if (!ok) throw new Error('Stampante Bluetooth non connessa.');
+      await _connectKnownDevice(clabelState.device, true);
     } else {
       throw new Error('Stampante Bluetooth non connessa.');
     }
   }
 
   const ch = clabelState.characteristic;
-  const useNoResp = Boolean(ch.properties && ch.properties.writeWithoutResponse);
-  let chunkSize = clabelState.chunkSize || 100;
+  const useNoResp = Boolean(ch.properties && ch.properties.writeWithoutResponse && typeof ch.writeValueWithoutResponse === 'function');
+  let chunkSize = clabelState.chunkSize || CLABEL_CHUNK_LADDER[0];
   let offset = 0;
+  let bytesSincePause = 0;
+  let busyRetries = 0;
 
   while (offset < bytes.length) {
     const end = Math.min(offset + chunkSize, bytes.length);
-    const slice = bytes.slice(offset, end);
+    const slice = bytes.subarray(offset, end);
 
     try {
-      if (useNoResp && typeof ch.writeValueWithoutResponse === 'function') {
-        await ch.writeValueWithoutResponse(slice);
+      if (useNoResp) {
+        await _withTimeout(ch.writeValueWithoutResponse(slice), 5000, 'Timeout invio dati Bluetooth (connessione bloccata).');
       } else {
-        await ch.writeValue(slice);
+        await _withTimeout(ch.writeValue(slice), 5000, 'Timeout invio dati Bluetooth (connessione bloccata).');
       }
+      const sentLen = end - offset;
       offset = end;
-      await _sleepMs(chunkSize <= 20 ? 12 : 18);
+      busyRetries = 0;
+
+      // Controllo di flusso a raffiche: nessuna attesa dopo ogni singolo pacchetto (riduce i tempi da ~20s a ~1-2s!)
+      // Solo una micropausa di 10ms ogni ~1024 byte in writeWithoutResponse per non saturare il buffer RX della CT221D.
+      if (useNoResp) {
+        bytesSincePause += sentLen;
+        if (bytesSincePause >= 1024) {
+          bytesSincePause = 0;
+          await _sleepMs(10);
+        }
+      }
     } catch (err) {
-      // Auto-fallback MTU a 20 byte se il dispositivo Android rifiuta pacchetti più grandi
-      if (chunkSize > 20) {
-        chunkSize = 20;
-        clabelState.chunkSize = 20;
-        await _sleepMs(40);
+      // 1. Errore transitorio "GATT operation already in progress": attendi brevemente senza ridurre chunkSize
+      if (_isBleBusyError(err) && busyRetries < 8) {
+        busyRetries += 1;
+        await _sleepMs(25);
         continue;
       }
-      throw err;
+
+      // 2. Errore reale di dimensione pacchetto / MTU: scala gradualmente (180 -> 120 -> 80 -> 40 -> 20)
+      if (_isBleChunkSizeError(err) && chunkSize > 20) {
+        chunkSize = _nextSmallerChunkSize(chunkSize);
+        clabelState.chunkSize = chunkSize;
+        await _sleepMs(20);
+        continue;
+      }
+
+      // 3. Connessione GATT caduta / stampante in standby / timeout: delega riconnessione automatica al chiamante
+      const reErr = new Error(err && err.message ? err.message : 'Connessione Bluetooth interrotta');
+      reErr.clabelReconnectNeeded = true;
+      throw reErr;
     }
   }
 }
@@ -932,26 +1067,44 @@ function buildEscPosRasterPayload(canvas, customCfg = null) {
   return _concatUint8Arrays([initCmd, gsV0, bitmap, feedCmd]);
 }
 
-async function printCanvasesViaClabelBluetooth(canvases, customCfg = null) {
-  const cfg = customCfg || getClabelConfig();
-  if (!canvases || canvases.length === 0) return false;
-  if (clabelState.isPrinting) {
-    if (typeof showToast === 'function') showToast('Stampa già in corso sulla Clabel CT221D...', 'info');
-    return true;
-  }
+async function _writeSingleLabelWithAutoReconnect(payload) {
+  const maxAttempts = 2;
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    try {
+      await _writeBlePayload(payload);
+      return;
+    } catch (err) {
+      const canRetry = attempt < maxAttempts && Boolean(clabelState.device);
+      if (!canRetry) throw err;
 
+      // Forza reset connessione GATT addormentata/stantia e riconnetti pulito
+      console.warn(`Tentativo stampa #${attempt} interrotto (${err.message}). Riconnessione automatica Clabel...`);
+      try {
+        if (clabelState.device && clabelState.device.gatt && clabelState.device.gatt.connected) {
+          clabelState.device.gatt.disconnect();
+        }
+      } catch (e) {}
+      clabelState.server = null;
+      clabelState.characteristic = null;
+      await _sleepMs(200);
+      await _connectKnownDevice(clabelState.device, true);
+      await _sleepMs(80);
+    }
+  }
+}
+
+async function _executePrintJobNow(canvases, cfg) {
   if (!isClabelConnected()) {
-    const ok = await connectClabelBluetooth();
+    const ok = await ensureClabelReadyForPrint(cfg);
     if (!ok) return false;
   }
 
-  clabelState.isPrinting = true;
   try {
     for (let i = 0; i < canvases.length; i++) {
       if (typeof showToast === 'function' && (canvases.length > 1 || i === 0)) {
         showToast(
           canvases.length > 1
-            ? `Stampa Bluetooth CT221D: etichetta ${i + 1} di ${canvases.length}...`
+            ? `Stampa CT221D: etichetta ${i + 1} di ${canvases.length}...`
             : `Invio etichetta ${cfg.widthMm}×${cfg.heightMm} mm alla Clabel CT221D...`,
           'info'
         );
@@ -960,16 +1113,16 @@ async function printCanvasesViaClabelBluetooth(canvases, customCfg = null) {
         ? buildEscPosRasterPayload(canvases[i], cfg)
         : buildTsplBitmapPayload(canvases[i], cfg);
 
-      await _writeBlePayload(payload);
+      await _writeSingleLabelWithAutoReconnect(payload);
       if (i < canvases.length - 1) {
-        await _sleepMs(350); // breve pausa tra un'etichetta e la successiva
+        await _sleepMs(120); // breve pausa tecnica tra un'etichetta e la successiva
       }
     }
     if (typeof showToast === 'function') {
       showToast(
         canvases.length > 1
           ? `Stampate ${canvases.length} etichette su Clabel CT221D!`
-          : 'Etichetta inviata alla Clabel CT221D!',
+          : 'Etichetta stampata su Clabel CT221D!',
         'success'
       );
     }
@@ -980,9 +1133,43 @@ async function printCanvasesViaClabelBluetooth(canvases, customCfg = null) {
       showToast(`Errore stampa Bluetooth: ${err.message || 'verifica connessione stampante'}`, 'error');
     }
     return false;
+  }
+}
+
+async function _drainClabelPrintQueue() {
+  if (clabelState.isPrinting) return;
+  clabelState.isPrinting = true;
+  try {
+    while (clabelPrintQueue.length > 0) {
+      const job = clabelPrintQueue.shift();
+      let ok = false;
+      try {
+        ok = await _executePrintJobNow(job.canvases, job.cfg);
+      } catch (e) {
+        ok = false;
+      }
+      job.resolve(ok);
+      if (clabelPrintQueue.length > 0) {
+        await _sleepMs(150);
+      }
+    }
   } finally {
     clabelState.isPrinting = false;
   }
+}
+
+function printCanvasesViaClabelBluetooth(canvases, customCfg = null) {
+  const cfg = customCfg || getClabelConfig();
+  if (!canvases || canvases.length === 0) return Promise.resolve(false);
+
+  if (clabelState.isPrinting && typeof showToast === 'function') {
+    showToast(`Stampa aggiunta in coda (${canvases.length} ${canvases.length === 1 ? 'etichetta' : 'etichette'})...`, 'info');
+  }
+
+  return new Promise(resolve => {
+    clabelPrintQueue.push({ canvases, cfg, resolve });
+    _drainClabelPrintQueue();
+  });
 }
 
 // ============================================================================

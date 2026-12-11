@@ -334,26 +334,31 @@ def get_labels_history(
     cursor.execute(query, params)
     lotti = [dict(r) for r in cursor.fetchall()]
 
-    # Recupera i singoli pezzi per ciascun lotto
-    for lot in lotti:
-        lot["prodotto_nome"] = lot["prodotto"]
-        lot["formato_larghezza_mm"] = lot["larghezza_mm"]
-        lot["formato_altezza_mm"] = lot["altezza_mm"]
-        cursor.execute("""
-            SELECT id, numero_pezzo, numero_pezzi, lotto_interno, lotto_originale,
+    # Recupera tutti i singoli pezzi dei lotti in una sola query indicizzata (elimina N+1)
+    pieces_by_lot: Dict[int, List[Dict[str, Any]]] = {}
+    if lotti:
+        lot_ids = [lot["lotto_id"] for lot in lotti]
+        ph = ",".join(["?"] * len(lot_ids))
+        cursor.execute(f"""
+            SELECT id, lotto_id, numero_pezzo, numero_pezzi, lotto_interno, lotto_originale,
                    prodotto, preparato_da, data_preparazione, data_scadenza,
                    COALESCE(avviso_scadenza, 0) as avviso_scadenza,
                    COALESCE(stato_scadenza, 'ATTIVO') as stato_scadenza
             FROM haccp_etichette
-            WHERE lotto_id = ?
-            ORDER BY numero_pezzo ASC
-        """, (lot["lotto_id"],))
-        pieces = []
+            WHERE lotto_id IN ({ph})
+            ORDER BY lotto_id ASC, numero_pezzo ASC
+        """, lot_ids)
         for pr in cursor.fetchall():
             pd = dict(pr)
+            lid = pd.pop("lotto_id")
             pd["pezzo_label"] = f"Pezzo {pd['numero_pezzo']} di {pd['numero_pezzi']}"
-            pieces.append(pd)
-        lot["pezzi"] = pieces
+            pieces_by_lot.setdefault(lid, []).append(pd)
+
+    for lot in lotti:
+        lot["prodotto_nome"] = lot["prodotto"]
+        lot["formato_larghezza_mm"] = lot["larghezza_mm"]
+        lot["formato_altezza_mm"] = lot["altezza_mm"]
+        lot["pezzi"] = pieces_by_lot.get(lot["lotto_id"], [])
 
     # Recupera eventuali etichette pre-aggiornamento (compatibilità garantita)
     cursor.execute("""
