@@ -571,6 +571,9 @@ async function submitPrivacyAcceptance() {
 
 async function handleLogout(isAutoTimeout = false) {
   stopSessionTimeoutMonitor();
+  if (typeof releaseClabelConnectionSoft === 'function') {
+    releaseClabelConnectionSoft();
+  }
   if (alertsPollingTimer) {
     clearInterval(alertsPollingTimer);
     alertsPollingTimer = null;

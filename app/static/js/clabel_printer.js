@@ -72,8 +72,46 @@ const clabelState = {
   lastWriteAt: 0,
   lastPrintDurationMs: null,
   lastWriteMode: '',
+  idleReleaseTimer: null,
   listenerAttached: false
 };
+
+const CLABEL_IDLE_RELEASE_MS = 90000; // Rilascia pulitamente GATT dopo 90s di inattività (evita blocchi CT221D e leak Android 8)
+
+function _cancelClabelIdleRelease() {
+  if (clabelState.idleReleaseTimer) {
+    clearTimeout(clabelState.idleReleaseTimer);
+    clabelState.idleReleaseTimer = null;
+  }
+}
+
+function _scheduleClabelIdleRelease() {
+  _cancelClabelIdleRelease();
+  if (!isClabelConnected()) return;
+  clabelState.idleReleaseTimer = setTimeout(() => {
+    if (!clabelState.isPrinting && clabelPrintQueue.length === 0) {
+      releaseClabelConnectionSoft();
+    }
+  }, CLABEL_IDLE_RELEASE_MS);
+}
+
+/**
+ * Chiude pulitamente la connessione GATT senza dimenticare il dispositivo (clabelState.device):
+ * - Libera subito la CT221D (che accetta 1 sola connessione BLE alla volta)
+ * - Evita accumuli/leak di connessioni GATT su Android 8 / Huawei EMUI
+ * - Alla stampa successiva si riconnette in automatico senza chiedere di nuovo il selettore.
+ */
+function releaseClabelConnectionSoft() {
+  _cancelClabelIdleRelease();
+  try {
+    if (clabelState.device && clabelState.device.gatt && clabelState.device.gatt.connected) {
+      clabelState.device.gatt.disconnect();
+    }
+  } catch (e) {}
+  clabelState.server = null;
+  clabelState.characteristic = null;
+  updateClabelStatusBadges();
+}
 
 const clabelPrintQueue = [];
 
@@ -253,6 +291,7 @@ async function _connectKnownDevice(device, silent = false) {
   clabelState.lastWriteAt = Date.now();
 
   updateClabelStatusBadges();
+  _scheduleClabelIdleRelease();
   if (!silent && typeof showToast === 'function') {
     showToast(`Stampante ${device.name || 'Clabel CT221D'} connessa via Bluetooth!`, 'success');
   }
@@ -353,6 +392,7 @@ async function ensureClabelReadyForPrint(customCfg = null) {
 }
 
 function disconnectClabelBluetooth() {
+  _cancelClabelIdleRelease();
   try {
     if (clabelState.device && clabelState.device.gatt && clabelState.device.gatt.connected) {
       clabelState.device.gatt.disconnect();
@@ -1274,6 +1314,7 @@ async function _executePrintJobNow(canvases, cfg) {
 
 async function _drainClabelPrintQueue() {
   if (clabelState.isPrinting) return;
+  _cancelClabelIdleRelease();
   clabelState.isPrinting = true;
   try {
     while (clabelPrintQueue.length > 0) {
@@ -1291,6 +1332,7 @@ async function _drainClabelPrintQueue() {
     }
   } finally {
     clabelState.isPrinting = false;
+    _scheduleClabelIdleRelease();
   }
 }
 
@@ -1514,4 +1556,12 @@ document.addEventListener('DOMContentLoaded', () => {
   if (wEl) wEl.value = String(cfg.widthMm);
   if (hEl) hEl.value = String(cfg.heightMm);
   updateClabelStatusBadges();
+});
+
+// Rilascia sempre la connessione BLE quando si chiude/ricarica la scheda per non lasciare bloccata la CT221D
+window.addEventListener('pagehide', () => {
+  releaseClabelConnectionSoft();
+});
+window.addEventListener('beforeunload', () => {
+  releaseClabelConnectionSoft();
 });
