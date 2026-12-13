@@ -1943,10 +1943,14 @@ async function handleCreateLabelSubmit(event) {
       }
     }
 
-    // Azzera il numero di lotto originale una volta salvata e stampata l'etichetta
+    // Azzera il numero di lotto originale e riporta a 1 la quantità di pezzi una volta salvata e stampata l'etichetta
     const lottoOrigInput = document.getElementById('label-lotto-originale');
     if (lottoOrigInput) {
       lottoOrigInput.value = '';
+    }
+    const numPezziInput = document.getElementById('label-numero-pezzi');
+    if (numPezziInput) {
+      numPezziInput.value = '1';
     }
     if (prevLottoInt) {
       prevLottoInt.dataset.saved = 'false';
