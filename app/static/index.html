@@ -4190,6 +4190,27 @@
               <input type="checkbox" id="clabel-cfg-invert" onchange="saveClabelSettingsFromModal(false)" class="w-4 h-4 rounded text-amber-600 border-slate-300 cursor-pointer">
               <span class="text-[11px] font-semibold text-slate-600">Inverti bianco/nero (solo se l'etichetta esce in negativo)</span>
             </label>
+
+            <!-- Compatibilità Tablet Bluetooth (Huawei MediaPad / Android meno recenti) -->
+            <div class="p-3 rounded-xl bg-indigo-50/70 border border-indigo-200 space-y-2">
+              <label class="flex items-start space-x-2 cursor-pointer">
+                <input type="checkbox" id="clabel-cfg-tablet-compat" onchange="saveClabelSettingsFromModal(false)" class="mt-0.5 w-4 h-4 rounded text-indigo-600 border-indigo-300 cursor-pointer flex-shrink-0">
+                <span class="text-[11px] font-bold text-indigo-950 leading-snug">
+                  Modalità Compatibilità Tablet (Huawei / Android)
+                  <span class="block font-normal text-indigo-800/90 mt-0.5">Usa invio Bluetooth con conferma hardware (ACK), risveglio automatico da standby e pacchetti sicuri. Si attiva in automatico su Huawei MediaPad M5 Lite.</span>
+                </span>
+              </label>
+              <div>
+                <label for="clabel-cfg-ble-chunk" class="block text-[10px] font-bold uppercase text-indigo-800 mb-1">Dimensione pacchetti Bluetooth</label>
+                <select id="clabel-cfg-ble-chunk" onchange="saveClabelSettingsFromModal(false)" class="w-full px-2.5 py-1.5 rounded-lg border border-indigo-200 bg-white text-xs font-semibold text-slate-800">
+                  <option value="0">Automatico (Consigliato)</option>
+                  <option value="100">100 byte (Bilanciato)</option>
+                  <option value="60">60 byte (Sicuro Huawei / Android 8)</option>
+                  <option value="20">20 byte (Massima stabilità BLE)</option>
+                  <option value="180">180 byte (Velocità massima smartphone)</option>
+                </select>
+              </div>
+            </div>
           </div>
 
           <!-- Colonna Destra: Anteprima Reale 203 DPI -->
@@ -4393,7 +4414,7 @@
   </div>
 
   <!-- Scripts (con parametro versione per forzare il refresh della cache browser) -->
-  <script src="/static/js/clabel_printer.js?v=20261211_fast_reliable_print_v9"></script>
+  <script src="/static/js/clabel_printer.js?v=20261213_huawei_tablet_compat_v10"></script>
   <script src="/static/js/app.js?v=20261211_admin_delete_label_product_v48"></script>
 </body>
 </html>

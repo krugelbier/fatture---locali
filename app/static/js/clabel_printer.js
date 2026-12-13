@@ -17,8 +17,21 @@ const CLABEL_DEFAULT_CONFIG = {
   direction: 1,       // 0 o 1 (capovolge 180° se il rotolo esce al contrario)
   offsetX: -2,        // mm spostamento orizzontale (negativo = sinistra, positivo = destra; tarato CT221D 50x40)
   offsetY: 0,         // mm spostamento verticale (negativo = su, positivo = giù)
-  invertBitmap: false // solo se il firmware inverte bianco/nero
+  invertBitmap: false,// solo se il firmware inverte bianco/nero
+  tabletCompatMode: false, // Modalità compatibilità BLE (Huawei MediaPad / Android meno recenti)
+  bleChunkSize: 0     // 0 = Auto (180 veloce / 100-60 compat. tablet), oppure 20/60/100/180 manuale
 };
+
+function _isLegacyHuaweiOrAndroidTablet() {
+  try {
+    const ua = (typeof navigator !== 'undefined' && navigator.userAgent) ? navigator.userAgent : '';
+    if (/BAH2|MediaPad/i.test(ua)) return true;
+    if (/HUAWEI/i.test(ua) && /Android/i.test(ua)) return true;
+    const m = ua.match(/Android\s+(\d+)/i);
+    if (m && parseInt(m[1], 10) <= 9) return true;
+  } catch (e) {}
+  return false;
+}
 
 // Tutti i principali UUID BLE usati da stampanti termiche Clabel / TSPL / UART
 const CLABEL_OPTIONAL_SERVICES = [
@@ -46,6 +59,7 @@ const CLABEL_SERVICE_PRIORITY = [
 ];
 
 const CLABEL_CHUNK_LADDER = [180, 120, 80, 40, 20];
+const CLABEL_COMPAT_CHUNK_LADDER = [100, 60, 40, 20];
 
 const clabelState = {
   device: null,
@@ -55,6 +69,9 @@ const clabelState = {
   charUuid: null,
   isPrinting: false,
   chunkSize: 180,
+  lastWriteAt: 0,
+  lastPrintDurationMs: null,
+  lastWriteMode: '',
   listenerAttached: false
 };
 
@@ -71,19 +88,26 @@ function _withTimeout(promise, ms, errMsg = 'Timeout comunicazione Bluetooth') {
 }
 
 function getClabelConfig() {
+  const autoCompat = _isLegacyHuaweiOrAndroidTablet();
   try {
     const raw = localStorage.getItem(CLABEL_STORAGE_KEY);
     if (raw) {
-      return { ...CLABEL_DEFAULT_CONFIG, ...JSON.parse(raw) };
+      const parsed = JSON.parse(raw);
+      const merged = { ...CLABEL_DEFAULT_CONFIG, ...parsed };
+      if (parsed.tabletCompatMode === undefined) {
+        merged.tabletCompatMode = autoCompat;
+      }
+      return merged;
     }
   } catch (e) {
     console.warn('Config Clabel non valida, uso default:', e);
   }
-  return { ...CLABEL_DEFAULT_CONFIG };
+  return { ...CLABEL_DEFAULT_CONFIG, tabletCompatMode: autoCompat };
 }
 
 function saveClabelConfig(partial) {
-  const merged = { ...getClabelConfig(), ...partial };
+  const prev = getClabelConfig();
+  const merged = { ...prev, ...partial };
   merged.widthMm = Math.max(20, Math.min(100, parseInt(merged.widthMm, 10) || 50));
   merged.heightMm = Math.max(15, Math.min(120, parseInt(merged.heightMm, 10) || 40));
   merged.gapMm = Math.max(0, Math.min(10, parseInt(merged.gapMm, 10) ?? 2));
@@ -92,8 +116,22 @@ function saveClabelConfig(partial) {
   merged.offsetX = Math.max(-12, Math.min(12, parseInt(merged.offsetX, 10) || 0));
   merged.offsetY = Math.max(-12, Math.min(12, parseInt(merged.offsetY, 10) || 0));
   merged.invertBitmap = Boolean(merged.invertBitmap);
+  merged.tabletCompatMode = Boolean(merged.tabletCompatMode);
+  const rawChunk = parseInt(merged.bleChunkSize, 10) || 0;
+  merged.bleChunkSize = [0, 20, 60, 100, 180].includes(rawChunk) ? rawChunk : 0;
 
   localStorage.setItem(CLABEL_STORAGE_KEY, JSON.stringify(merged));
+
+  // Aggiorna subito il chunk iniziale se l'utente ha cambiato compatibilità/dimensione pacchetto
+  if (merged.bleChunkSize > 0) {
+    clabelState.chunkSize = merged.bleChunkSize;
+  } else if (prev.tabletCompatMode !== merged.tabletCompatMode) {
+    clabelState.chunkSize = merged.tabletCompatMode ? CLABEL_COMPAT_CHUNK_LADDER[0] : CLABEL_CHUNK_LADDER[0];
+  }
+  if (prev.tabletCompatMode !== merged.tabletCompatMode && clabelState.characteristic) {
+    // Forza la riselezione della caratteristica GATT ottimale (ACK vs veloce) alla prossima stampa
+    clabelState.characteristic = null;
+  }
 
   // Sincronizza gli input del form Etichette Alimenti
   const wEl = document.getElementById('label-width-mm');
@@ -130,7 +168,7 @@ function _scoreBleService(uuid) {
   return idx === -1 ? 999 : idx;
 }
 
-async function _resolveWritableCharacteristic(server) {
+async function _resolveWritableCharacteristic(server, preferWithResponse = false) {
   const services = await server.getPrimaryServices();
   if (!services || services.length === 0) {
     throw new Error('Nessun servizio Bluetooth GATT trovato sulla stampante.');
@@ -150,11 +188,14 @@ async function _resolveWritableCharacteristic(server) {
       const chars = await svc.getCharacteristics();
       for (const ch of chars) {
         if (ch.properties && (ch.properties.writeWithoutResponse || ch.properties.write)) {
+          const modePenalty = preferWithResponse
+            ? (ch.properties.write ? 0 : 1)
+            : (ch.properties.writeWithoutResponse ? 0 : 1);
           candidates.push({
             serviceUuid: svc.uuid,
             charUuid: ch.uuid,
             characteristic: ch,
-            score: _scoreBleService(svc.uuid) * 10 + (ch.properties.writeWithoutResponse ? 0 : 1)
+            score: _scoreBleService(svc.uuid) * 10 + modePenalty
           });
         }
       }
@@ -192,15 +233,24 @@ async function _connectKnownDevice(device, silent = false) {
     showToast(`Connessione a ${device.name || 'Clabel CT221D'}...`, 'info');
   }
 
+  const cfg = getClabelConfig();
   const server = await _withTimeout(device.gatt.connect(), 8000, 'Timeout connessione GATT alla Clabel CT221D.');
-  const resolved = await _withTimeout(_resolveWritableCharacteristic(server), 8000, 'Timeout ricerca canale stampa Bluetooth.');
+  const resolved = await _withTimeout(
+    _resolveWritableCharacteristic(server, Boolean(cfg.tabletCompatMode)),
+    8000,
+    'Timeout ricerca canale stampa Bluetooth.'
+  );
 
   clabelState.server = server;
   clabelState.characteristic = resolved.characteristic;
   clabelState.serviceUuid = resolved.serviceUuid;
   clabelState.charUuid = resolved.charUuid;
-  // Riparte sempre dalla dimensione pacchetto veloce (180 byte) ad ogni nuova connessione
-  clabelState.chunkSize = CLABEL_CHUNK_LADDER[0];
+  if (cfg.bleChunkSize > 0) {
+    clabelState.chunkSize = cfg.bleChunkSize;
+  } else {
+    clabelState.chunkSize = cfg.tabletCompatMode ? CLABEL_COMPAT_CHUNK_LADDER[0] : CLABEL_CHUNK_LADDER[0];
+  }
+  clabelState.lastWriteAt = Date.now();
 
   updateClabelStatusBadges();
   if (!silent && typeof showToast === 'function') {
@@ -335,14 +385,47 @@ function _isBleBusyError(err) {
   return msg.includes('in progress') || msg.includes('busy') || msg.includes('pending');
 }
 
-function _nextSmallerChunkSize(cur) {
-  for (let i = 0; i < CLABEL_CHUNK_LADDER.length; i++) {
-    if (CLABEL_CHUNK_LADDER[i] < cur) return CLABEL_CHUNK_LADDER[i];
+function _nextSmallerChunkSize(cur, isCompat = false) {
+  const ladder = isCompat ? CLABEL_COMPAT_CHUNK_LADDER : CLABEL_CHUNK_LADDER;
+  for (let i = 0; i < ladder.length; i++) {
+    if (ladder[i] < cur) return ladder[i];
   }
   return 20;
 }
 
-async function _writeBlePayload(bytes) {
+async function _writeCharacteristicSlice(ch, slice, preferWithResponse) {
+  const canWithResp = Boolean(ch.properties && ch.properties.write);
+  const canWithoutResp = Boolean(ch.properties && ch.properties.writeWithoutResponse && typeof ch.writeValueWithoutResponse === 'function');
+
+  if (preferWithResponse && canWithResp) {
+    clabelState.lastWriteMode = 'ACK';
+    if (typeof ch.writeValueWithResponse === 'function') {
+      await _withTimeout(ch.writeValueWithResponse(slice), 5000, 'Timeout conferma pacchetto Bluetooth (ACK).');
+    } else {
+      await _withTimeout(ch.writeValue(slice), 5000, 'Timeout conferma pacchetto Bluetooth (ACK).');
+    }
+    return 'ACK';
+  }
+
+  if (canWithoutResp) {
+    clabelState.lastWriteMode = 'NO_RESP';
+    await _withTimeout(ch.writeValueWithoutResponse(slice), 5000, 'Timeout invio dati Bluetooth (connessione bloccata).');
+    return 'NO_RESP';
+  }
+
+  clabelState.lastWriteMode = 'ACK';
+  if (typeof ch.writeValueWithResponse === 'function') {
+    await _withTimeout(ch.writeValueWithResponse(slice), 5000, 'Timeout invio dati Bluetooth (connessione bloccata).');
+  } else {
+    await _withTimeout(ch.writeValue(slice), 5000, 'Timeout invio dati Bluetooth (connessione bloccata).');
+  }
+  return 'ACK';
+}
+
+async function _writeBlePayload(bytes, customCfg = null) {
+  const cfg = customCfg || getClabelConfig();
+  const isCompat = Boolean(cfg.tabletCompatMode);
+
   if (!isClabelConnected()) {
     if (clabelState.device) {
       await _connectKnownDevice(clabelState.device, true);
@@ -352,8 +435,14 @@ async function _writeBlePayload(bytes) {
   }
 
   const ch = clabelState.characteristic;
-  const useNoResp = Boolean(ch.properties && ch.properties.writeWithoutResponse && typeof ch.writeValueWithoutResponse === 'function');
-  let chunkSize = clabelState.chunkSize || CLABEL_CHUNK_LADDER[0];
+  const hasWriteWithResp = Boolean(ch.properties && ch.properties.write);
+  const preferWithResp = isCompat && hasWriteWithResp;
+  const defaultStartChunk = cfg.bleChunkSize > 0
+    ? cfg.bleChunkSize
+    : (isCompat ? (hasWriteWithResp ? 100 : 60) : CLABEL_CHUNK_LADDER[0]);
+  let chunkSize = cfg.bleChunkSize > 0
+    ? cfg.bleChunkSize
+    : Math.min(clabelState.chunkSize || defaultStartChunk, defaultStartChunk);
   let offset = 0;
   let bytesSincePause = 0;
   let busyRetries = 0;
@@ -363,37 +452,45 @@ async function _writeBlePayload(bytes) {
     const slice = bytes.subarray(offset, end);
 
     try {
-      if (useNoResp) {
-        await _withTimeout(ch.writeValueWithoutResponse(slice), 5000, 'Timeout invio dati Bluetooth (connessione bloccata).');
-      } else {
-        await _withTimeout(ch.writeValue(slice), 5000, 'Timeout invio dati Bluetooth (connessione bloccata).');
-      }
+      const modeUsed = await _writeCharacteristicSlice(ch, slice, preferWithResp);
       const sentLen = end - offset;
       offset = end;
       busyRetries = 0;
+      clabelState.lastWriteAt = Date.now();
 
-      // Controllo di flusso a raffiche: nessuna attesa dopo ogni singolo pacchetto (riduce i tempi da ~20s a ~1-2s!)
-      // Solo una micropausa di 10ms ogni ~1024 byte in writeWithoutResponse per non saturare il buffer RX della CT221D.
-      if (useNoResp) {
+      if (modeUsed === 'NO_RESP') {
+        bytesSincePause += sentLen;
+        // In modalità compatibilità senza ACK: controllo di flusso più prudente per chip BLE tablet (Huawei EMUI 8)
+        if (isCompat) {
+          if (bytesSincePause >= 240) {
+            bytesSincePause = 0;
+            await _sleepMs(18);
+          }
+        } else if (bytesSincePause >= 1024) {
+          bytesSincePause = 0;
+          await _sleepMs(10);
+        }
+      } else if (isCompat) {
+        // In modalità ACK l'hardware controlla già il flusso: micro-respiro ogni 1KB per tenere fluida la UI su Android 8
         bytesSincePause += sentLen;
         if (bytesSincePause >= 1024) {
           bytesSincePause = 0;
-          await _sleepMs(10);
+          await _sleepMs(4);
         }
       }
     } catch (err) {
       // 1. Errore transitorio "GATT operation already in progress": attendi brevemente senza ridurre chunkSize
-      if (_isBleBusyError(err) && busyRetries < 8) {
+      if (_isBleBusyError(err) && busyRetries < 10) {
         busyRetries += 1;
-        await _sleepMs(25);
+        await _sleepMs(isCompat ? 40 : 25);
         continue;
       }
 
-      // 2. Errore reale di dimensione pacchetto / MTU: scala gradualmente (180 -> 120 -> 80 -> 40 -> 20)
+      // 2. Errore reale di dimensione pacchetto / MTU: scala gradualmente
       if (_isBleChunkSizeError(err) && chunkSize > 20) {
-        chunkSize = _nextSmallerChunkSize(chunkSize);
+        chunkSize = _nextSmallerChunkSize(chunkSize, isCompat);
         clabelState.chunkSize = chunkSize;
-        await _sleepMs(20);
+        await _sleepMs(25);
         continue;
       }
 
@@ -1067,11 +1164,48 @@ function buildEscPosRasterPayload(canvas, customCfg = null) {
   return _concatUint8Arrays([initCmd, gsV0, bitmap, feedCmd]);
 }
 
-async function _writeSingleLabelWithAutoReconnect(payload) {
-  const maxAttempts = 2;
-  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+async function _writeSingleLabelWithAutoReconnect(payload, cfg = null) {
+  const effectiveCfg = cfg || getClabelConfig();
+  const isCompat = Boolean(effectiveCfg.tabletCompatMode);
+  const maxAttempts = isCompat ? 3 : 2;
+  const reconnectCooldownMs = isCompat ? 320 : 200;
+
+  // Su Huawei/Android 8, se il canale BLE è rimasto inattivo > 45s verifica subito con micro-ping (2 byte)
+  // prima di trasmettere l'intera etichetta, così una connessione "zombie" viene ripristinata all'istante.
+  if (isCompat && isClabelConnected() && clabelState.lastWriteAt > 0 && (Date.now() - clabelState.lastWriteAt) > 45000) {
     try {
-      await _writeBlePayload(payload);
+      const ch = clabelState.characteristic;
+      const probe = new Uint8Array([0x0D, 0x0A]);
+      if (ch.properties && ch.properties.write) {
+        if (typeof ch.writeValueWithResponse === 'function') {
+          await _withTimeout(ch.writeValueWithResponse(probe), 1500, 'Connessione BLE inattiva');
+        } else {
+          await _withTimeout(ch.writeValue(probe), 1500, 'Connessione BLE inattiva');
+        }
+      }
+      clabelState.lastWriteAt = Date.now();
+    } catch (probeErr) {
+      console.warn('Connessione BLE addormentata rilevata prima della stampa, riconnessione preventiva...');
+      try {
+        if (clabelState.device && clabelState.device.gatt && clabelState.device.gatt.connected) {
+          clabelState.device.gatt.disconnect();
+        }
+      } catch (e) {}
+      clabelState.server = null;
+      clabelState.characteristic = null;
+      await _sleepMs(reconnectCooldownMs);
+      if (clabelState.device) {
+        await _connectKnownDevice(clabelState.device, true);
+        await _sleepMs(100);
+      }
+    }
+  }
+
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    const t0 = Date.now();
+    try {
+      await _writeBlePayload(payload, effectiveCfg);
+      clabelState.lastPrintDurationMs = Date.now() - t0;
       return;
     } catch (err) {
       const canRetry = attempt < maxAttempts && Boolean(clabelState.device);
@@ -1086,9 +1220,9 @@ async function _writeSingleLabelWithAutoReconnect(payload) {
       } catch (e) {}
       clabelState.server = null;
       clabelState.characteristic = null;
-      await _sleepMs(200);
+      await _sleepMs(reconnectCooldownMs);
       await _connectKnownDevice(clabelState.device, true);
-      await _sleepMs(80);
+      await _sleepMs(isCompat ? 140 : 80);
     }
   }
 }
@@ -1113,16 +1247,18 @@ async function _executePrintJobNow(canvases, cfg) {
         ? buildEscPosRasterPayload(canvases[i], cfg)
         : buildTsplBitmapPayload(canvases[i], cfg);
 
-      await _writeSingleLabelWithAutoReconnect(payload);
+      await _writeSingleLabelWithAutoReconnect(payload, cfg);
       if (i < canvases.length - 1) {
-        await _sleepMs(120); // breve pausa tecnica tra un'etichetta e la successiva
+        await _sleepMs(cfg.tabletCompatMode ? 220 : 120); // pausa tecnica tra un'etichetta e la successiva
       }
     }
+    updateClabelStatusBadges();
     if (typeof showToast === 'function') {
+      const secTxt = clabelState.lastPrintDurationMs ? ` (${(clabelState.lastPrintDurationMs / 1000).toFixed(1)}s)` : '';
       showToast(
         canvases.length > 1
           ? `Stampate ${canvases.length} etichette su Clabel CT221D!`
-          : 'Etichetta stampata su Clabel CT221D!',
+          : `Etichetta stampata su Clabel CT221D!${secTxt}`,
         'success'
       );
     }
@@ -1181,17 +1317,18 @@ function updateClabelStatusBadges() {
   const btSupported = isWebBluetoothSupported();
   const devName = clabelState.device ? (clabelState.device.name || 'Clabel CT221D') : 'Clabel CT221D';
 
+  const compatSuffix = cfg.tabletCompatMode ? ' • Compat. Tablet' : '';
   const statusHtml = connected
     ? `<span class="inline-flex items-center space-x-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-300">
          <span class="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
-         <span>${escapeHtml(devName)} connessa (${cfg.widthMm}×${cfg.heightMm}mm • ${cfg.protocol})</span>
+         <span>${escapeHtml(devName)} connessa (${cfg.widthMm}×${cfg.heightMm}mm • ${cfg.protocol}${compatSuffix})</span>
        </span>`
     : (cfg.protocol === 'BROWSER'
         ? `<span class="inline-flex items-center space-x-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold bg-slate-100 text-slate-700 border border-slate-300">
              <span>🖨️ Modalità Browser / USB (${cfg.widthMm}×${cfg.heightMm}mm)</span>
            </span>`
         : `<span class="inline-flex items-center space-x-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold bg-amber-100 text-amber-900 border border-amber-300">
-             <span>🔵 Clabel CT221D non collegata (${cfg.widthMm}×${cfg.heightMm}mm)</span>
+             <span>🔵 Clabel CT221D non collegata (${cfg.widthMm}×${cfg.heightMm}mm${compatSuffix})</span>
            </span>`);
 
   document.querySelectorAll('.clabel-status-slot').forEach(el => {
@@ -1217,12 +1354,18 @@ function updateClabelStatusBadges() {
   // Aggiorna info diagnostica nella modale impostazioni
   const diagEl = document.getElementById('clabel-diag-info');
   if (diagEl) {
+    const modeLine = cfg.tabletCompatMode
+      ? `Modalità: <strong>Compatibilità Tablet (ACK sicuro)</strong>`
+      : `Modalità: <strong>Standard Veloce</strong>`;
+    const speedInfo = clabelState.lastPrintDurationMs
+      ? ` | Ultima stampa: <strong>${(clabelState.lastPrintDurationMs / 1000).toFixed(1)}s</strong> (${clabelState.chunkSize}B${clabelState.lastWriteMode ? ' ' + clabelState.lastWriteMode : ''})`
+      : ` | Pacchetto: ${cfg.bleChunkSize > 0 ? cfg.bleChunkSize + 'B (manuale)' : clabelState.chunkSize + 'B (auto)'}`;
     if (connected) {
-      diagEl.innerHTML = `<strong>Connessa:</strong> ${escapeHtml(devName)}<br><span class="font-mono text-[10px] text-slate-500">Service: ${escapeHtml(clabelState.serviceUuid || '-')} | Char: ${escapeHtml(clabelState.charUuid || '-')}</span>`;
+      diagEl.innerHTML = `<strong>Connessa:</strong> ${escapeHtml(devName)} &bull; ${modeLine}${speedInfo}<br><span class="font-mono text-[10px] text-slate-500">Service: ${escapeHtml(clabelState.serviceUuid || '-')} | Char: ${escapeHtml(clabelState.charUuid || '-')}</span>`;
     } else if (!btSupported) {
       diagEl.innerHTML = `<span class="text-amber-800">Questo browser non supporta Web Bluetooth (usa <strong>Chrome su tablet/smartphone Android</strong> per la stampa Bluetooth diretta, oppure seleziona <em>Stampa Browser / USB</em>).</span>`;
     } else {
-      diagEl.innerHTML = `<span class="text-slate-600">Web Bluetooth pronto su questo dispositivo. Accendi la <strong>Clabel CT221D</strong> e clicca <em>Collega Bluetooth</em>.</span>`;
+      diagEl.innerHTML = `<span class="text-slate-600">Web Bluetooth pronto &bull; ${modeLine}${speedInfo}. Accendi la <strong>Clabel CT221D</strong> e clicca <em>Collega Bluetooth</em>.</span>`;
     }
   }
 }
@@ -1241,9 +1384,13 @@ function openClabelSettingsModal() {
   setVal('clabel-cfg-direction', cfg.direction);
   setVal('clabel-cfg-offset-x', cfg.offsetX);
   setVal('clabel-cfg-offset-y', cfg.offsetY);
+  setVal('clabel-cfg-ble-chunk', cfg.bleChunkSize || 0);
 
   const invEl = document.getElementById('clabel-cfg-invert');
   if (invEl) invEl.checked = Boolean(cfg.invertBitmap);
+
+  const compatEl = document.getElementById('clabel-cfg-tablet-compat');
+  if (compatEl) compatEl.checked = Boolean(cfg.tabletCompatMode);
 
   const densLbl = document.getElementById('clabel-cfg-density-val');
   if (densLbl) densLbl.textContent = String(cfg.density);
@@ -1271,7 +1418,9 @@ function _readClabelSettingsFromModal() {
     direction: parseInt(document.getElementById('clabel-cfg-direction')?.value || '1', 10),
     offsetX: parseInt(document.getElementById('clabel-cfg-offset-x')?.value || '0', 10) || 0,
     offsetY: parseInt(document.getElementById('clabel-cfg-offset-y')?.value || '0', 10) || 0,
-    invertBitmap: Boolean(document.getElementById('clabel-cfg-invert')?.checked)
+    invertBitmap: Boolean(document.getElementById('clabel-cfg-invert')?.checked),
+    tabletCompatMode: Boolean(document.getElementById('clabel-cfg-tablet-compat')?.checked),
+    bleChunkSize: parseInt(document.getElementById('clabel-cfg-ble-chunk')?.value || '0', 10) || 0
   };
 }
 
