@@ -1606,6 +1606,10 @@ function switchHaccpTab(tab) {
       if (customInp) customInp.value = '';
       const lottoInp = document.getElementById('label-lotto-originale');
       if (lottoInp) lottoInp.value = '';
+      const catSel = document.getElementById('label-select-category');
+      if (catSel) catSel.value = '';
+      const pzInp = document.getElementById('label-numero-pezzi');
+      if (pzInp) pzInp.value = '1';
     }
   }
 
@@ -1660,6 +1664,112 @@ function adjustPiecesInput(delta) {
   updateLabelPreviewFromForm();
 }
 
+const LABEL_PRODUCT_CATEGORIES = [
+  'Primi', 'Secondi', 'Pesce', 'Sughi', 'Salse',
+  'Contorni', 'Affettati', 'Dessert', 'Verdure', 'Formaggi'
+];
+
+function formatDurationDaysLabel(hours) {
+  const h = parseInt(hours, 10) || 48;
+  if (h === 1440) return '2 mesi';
+  if (h === 720) return '1 mese';
+  if (h === 24) return '1 giorno';
+  if (h % 24 === 0) {
+    const d = h / 24;
+    return d === 1 ? '1 giorno' : `${d} giorni`;
+  }
+  return `${h} ore`;
+}
+
+function _normalizeProdCategoryKey(cat) {
+  return String(cat || '').trim().toLowerCase();
+}
+
+function _populateLabelCategoryDropdown(selectedCategory = '') {
+  const catSel = document.getElementById('label-select-category');
+  if (!catSel) return;
+
+  const countsByKey = {};
+  const extraCategories = [];
+  const standardKeys = new Set(LABEL_PRODUCT_CATEGORIES.map(c => c.toLowerCase()));
+
+  (cachedHaccpProducts || []).forEach(p => {
+    const rawCat = String(p.categoria || '').trim() || 'Generale';
+    const key = rawCat.toLowerCase();
+    countsByKey[key] = (countsByKey[key] || 0) + 1;
+    if (!standardKeys.has(key) && !extraCategories.some(e => e.toLowerCase() === key)) {
+      extraCategories.push(rawCat);
+    }
+  });
+
+  const allCats = [...LABEL_PRODUCT_CATEGORIES, ...extraCategories];
+  catSel.innerHTML = '<option value="">-- 1. Scegli la categoria --</option>';
+  allCats.forEach(cat => {
+    const cnt = countsByKey[cat.toLowerCase()] || 0;
+    const opt = document.createElement('option');
+    opt.value = cat;
+    opt.textContent = cnt > 0 ? `${cat} (${cnt})` : cat;
+    catSel.appendChild(opt);
+  });
+
+  if (selectedCategory) {
+    const match = allCats.find(c => c.toLowerCase() === selectedCategory.toLowerCase());
+    catSel.value = match || '';
+  } else {
+    catSel.value = '';
+  }
+}
+
+function _populateLabelProductsForCategory(selectedCategory, selectProductId = null) {
+  const selectEl = document.getElementById('label-select-product');
+  if (!selectEl) return;
+
+  const normCat = _normalizeProdCategoryKey(selectedCategory);
+  if (!normCat) {
+    selectEl.innerHTML = '<option value="">-- 2. Scegli prima la categoria --</option>';
+    selectEl.value = '';
+    selectEl.disabled = true;
+    handleLabelProductSelect(selectEl);
+    return;
+  }
+
+  const filtered = (cachedHaccpProducts || []).filter(p => {
+    const pCat = _normalizeProdCategoryKey(p.categoria || 'Generale');
+    return pCat === normCat;
+  });
+
+  selectEl.disabled = false;
+  if (filtered.length === 0) {
+    selectEl.innerHTML = '<option value="">-- Nessun prodotto in questa categoria --</option>';
+    selectEl.value = '';
+    handleLabelProductSelect(selectEl);
+    return;
+  }
+
+  selectEl.innerHTML = '<option value="">-- 2. Seleziona prodotto --</option>';
+  filtered.forEach(p => {
+    const opt = document.createElement('option');
+    opt.value = p.id;
+    opt.textContent = `${p.nome_prodotto} (${formatDurationDaysLabel(p.durata_ore)})`;
+    opt.dataset.duration = p.durata_ore;
+    opt.dataset.name = p.nome_prodotto;
+    opt.dataset.category = p.categoria || '';
+    selectEl.appendChild(opt);
+  });
+
+  if (selectProductId && filtered.some(p => String(p.id) === String(selectProductId))) {
+    selectEl.value = String(selectProductId);
+  } else {
+    selectEl.value = String(filtered[0].id);
+  }
+  handleLabelProductSelect(selectEl);
+}
+
+function handleLabelCategoryFilterChange(catSelectEl) {
+  const catVal = catSelectEl ? catSelectEl.value : '';
+  _populateLabelProductsForCategory(catVal, null);
+}
+
 async function loadHaccpLabels(selectProductId = null) {
   try {
     // 0. Carica eventuale banner lampeggiante scadenze oggi
@@ -1670,18 +1780,15 @@ async function loadHaccpLabels(selectProductId = null) {
     const pData = await pRes.json();
     cachedHaccpProducts = pData.products || [];
 
-    const selectEl = document.getElementById('label-select-product');
-    selectEl.innerHTML = '<option value="">-- Seleziona dal piano HACCP --</option>';
-    cachedHaccpProducts.forEach(p => {
-      const opt = document.createElement('option');
-      opt.value = p.id;
-      const catSuffix = (p.categoria && p.categoria.toLowerCase() !== 'generale') ? ` · ${p.categoria}` : '';
-      opt.textContent = `${p.nome_prodotto} (${p.durata_ore} ore)${catSuffix}`;
-      opt.dataset.duration = p.durata_ore;
-      opt.dataset.name = p.nome_prodotto;
-      opt.dataset.category = p.categoria || '';
-      selectEl.appendChild(opt);
-    });
+    // Determina quale categoria mostrare selezionata
+    const catSel = document.getElementById('label-select-category');
+    let targetCategory = catSel ? catSel.value : '';
+    if (selectProductId) {
+      const createdProd = cachedHaccpProducts.find(p => String(p.id) === String(selectProductId));
+      if (createdProd) {
+        targetCategory = createdProd.categoria || 'Generale';
+      }
+    }
 
     // 2. Proponi data e ora correnti (mantenendo quella già impostata se si sta solo aggiungendo un prodotto)
     const now = new Date();
@@ -1703,16 +1810,10 @@ async function loadHaccpLabels(selectProductId = null) {
       lottoPrevEl.textContent = `${pref} (generato al salvataggio)`;
     }
 
-    // Se è stato appena creato un nuovo prodotto, lo seleziona subito per l'etichetta corrente
-    if (selectProductId && cachedHaccpProducts.some(p => String(p.id) === String(selectProductId))) {
-      selectEl.value = String(selectProductId);
-      handleLabelProductSelect(selectEl);
-    } else if (cachedHaccpProducts.length > 0 && !selectEl.value) {
-      selectEl.value = cachedHaccpProducts[0].id;
-      handleLabelProductSelect(selectEl);
-    } else {
-      recalculateLabelExpiry();
-    }
+    // Popola tendina Categoria (Step 1) e poi tendina Prodotti filtrati per quella categoria (Step 2)
+    _populateLabelCategoryDropdown(targetCategory);
+    const activeCat = catSel ? catSel.value : '';
+    _populateLabelProductsForCategory(activeCat, selectProductId);
 
     updateAdminDeleteSelectedProductBtn();
     renderAdminConfiguredProductsList();
@@ -1735,15 +1836,16 @@ function updateAdminDeleteSelectedProductBtn() {
 function handleLabelProductSelect(selectEl) {
   const customInput = document.getElementById('label-custom-product');
   const durationHoursEl = document.getElementById('label-duration-hours');
+  const durationDaysEl = document.getElementById('label-duration-days-label');
 
-  if (selectEl.value) {
-    customInput.value = '';
+  let duration = 48;
+  if (selectEl && selectEl.value) {
+    if (customInput) customInput.value = '';
     const selectedOpt = selectEl.options[selectEl.selectedIndex];
-    const duration = parseInt(selectedOpt.dataset.duration) || 48;
-    durationHoursEl.textContent = duration;
-  } else {
-    durationHoursEl.textContent = '48';
+    duration = parseInt(selectedOpt?.dataset?.duration, 10) || 48;
   }
+  if (durationHoursEl) durationHoursEl.textContent = String(duration);
+  if (durationDaysEl) durationDaysEl.textContent = formatDurationDaysLabel(duration);
 
   updateAdminDeleteSelectedProductBtn();
   recalculateLabelExpiry();
@@ -2424,7 +2526,12 @@ async function reprintSinglePiece(labelId) {
 function openNewHaccpProductModal() {
   document.getElementById('hprod-name').value = '';
   document.getElementById('hprod-hours').value = '48';
-  document.getElementById('hprod-cat').value = '';
+  const currentCat = document.getElementById('label-select-category')?.value || '';
+  const hprodCatEl = document.getElementById('hprod-cat');
+  if (hprodCatEl) {
+    const hasOpt = Array.from(hprodCatEl.options).some(o => o.value === currentCat);
+    hprodCatEl.value = hasOpt ? currentCat : '';
+  }
   renderAdminConfiguredProductsList();
   openModal('modal-haccp-product');
   if (typeof lucide !== 'undefined' && lucide.createIcons) lucide.createIcons();
@@ -2462,7 +2569,7 @@ function renderAdminConfiguredProductsList() {
         <div class="min-w-0">
           <div class="font-bold text-xs text-slate-900 truncate">${escapeHtml(p.nome_prodotto)}</div>
           <div class="flex items-center space-x-1.5 mt-0.5">
-            <span class="text-[10px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-1.5 py-0.5 rounded">${parseInt(p.durata_ore, 10) || 48} ore</span>
+            <span class="text-[10px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-1.5 py-0.5 rounded">${escapeHtml(formatDurationDaysLabel(p.durata_ore))} (${parseInt(p.durata_ore, 10) || 48}h)</span>
             ${catBadge}
           </div>
         </div>

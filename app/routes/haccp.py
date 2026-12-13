@@ -50,6 +50,7 @@ def _eval_daily_deadline(deadline_date: date, today: date, feminine: bool = True
 ALLOWED_LABEL_PRODUCT_CATEGORIES = [
     "Primi",
     "Secondi",
+    "Pesce",
     "Sughi",
     "Salse",
     "Contorni",
